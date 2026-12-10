@@ -25,7 +25,7 @@ Clients use the `planner`, `executor` and `fast` aliases. For Claude Code there 
 
 - `scripts\smoke-test.ps1`: 6/6 tests pass (chat, messages, tool use, streaming).
 - Headless Claude Code, via proxy: read and wrote files correctly.
-- `~/.claude\settings.json` has the `env` block pointing at the proxy: `claude` starts directly with the Go models, no scripts.
+- `~/.claude\settings.json` has **no** `env` block: plain `claude` uses the Anthropic subscription. The proxy is used through the OpenCode chat (VS Code extension) or, on purpose, with `claude --settings`. A global `env` pointing at the proxy silently moves every Claude Code session onto the Go quota (this happened on 2026-12-10 and used the 5 h window).
 - Switching tested: see "Switching to the Anthropic subscription".
 
 ## Switching models
@@ -72,7 +72,7 @@ claude --settings <repo>\clients\claude-code\settings-anthropic.json
 
 That file restores `ANTHROPIC_BASE_URL=https://api.anthropic.com` and empties `ANTHROPIC_AUTH_TOKEN` and the `*_MODEL` vars, leaving the claude.ai login and the real Anthropic models.
 
-**Permanently:** edit `~/.claude\settings.json` and delete the variables in the `env` block without the `ANTERIOR_` prefix (or the whole `env` block). The `ANTERIOR_*` variables hold the previous values and have no effect. File backup before the change: `settings.json.bak-2026-12-09`.
+**Permanently:** already done. The `env` block was removed from `~/.claude\settings.json` on 2026-12-10 (backup `settings.json.bak-20261210-223013`). Do not add it back.
 
 **Important:** Claude Code's `settings.json` must be strict JSON. `//` or `/* */` comments make it fail to load ("Invalid or malformed JSON") and the CLI continues without the settings.
 

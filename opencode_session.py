@@ -19,11 +19,15 @@ from typing import Any
 
 from litellm.integrations.custom_logger import CustomLogger
 
+from calls_log import CallLogger, build_record
 from routing import load_routing, route
 from tools_log import ToolSetTracker, format_tools_line, tool_names
 
 USER_AGENT = "model-proxy/0.1 (litellm)"
 SESSION_HEADERS = ("x-opencode-session", "x-session-id", "x-claude-code-session-id")
+# Where the pre-call hook stores the alias and session for the success/failure
+# hooks. LiteLLM carries `metadata` through to model_call_details.
+CONTEXT_KEY = "model_proxy_call"
 
 
 def _request_headers(data: dict[str, Any]) -> dict[str, str]:
@@ -63,6 +67,7 @@ class OpencodeSessionHook(CustomLogger):
         except Exception:  # noqa: BLE001 - the hook must always be importable
             pass
         self._tool_tracker = ToolSetTracker()
+        self._call_logger = CallLogger()
 
     async def async_pre_call_hook(self, user_api_key_dict, cache, data: dict, call_type):  # type: ignore[override]
         # Alias as sent by the client, before any @offpeak swap.
@@ -97,7 +102,49 @@ class OpencodeSessionHook(CustomLogger):
         extra.setdefault("x-opencode-session", session_id_for(data))
         extra.setdefault("User-Agent", USER_AGENT)
         data["extra_headers"] = extra
+        # Context for the call log (logs/calls.jsonl), read back in the
+        # success/failure hooks through the request metadata.
+        try:
+            metadata = data.get("metadata")
+            if not isinstance(metadata, dict):
+                metadata = {}
+                data["metadata"] = metadata
+            metadata[CONTEXT_KEY] = {
+                "session": extra.get("x-opencode-session"),
+                "alias": requested_model,
+                "routed": data.get("model"),
+            }
+        except Exception:  # noqa: BLE001
+            pass
         return data
+
+    def _log_call(self, kwargs: dict, status: str, error: Any, start_time: Any, end_time: Any) -> None:
+        """Writes one line to logs/calls.jsonl. Never raises."""
+        try:
+            payload = kwargs.get("standard_logging_object") or {}
+            params = kwargs.get("litellm_params") or {}
+            metadata = params.get("metadata") or kwargs.get("metadata") or {}
+            context = metadata.get(CONTEXT_KEY) or {}
+            record = build_record(payload, context, status, error, _epoch(start_time), _epoch(end_time))
+            logger = getattr(self, "_call_logger", None) or CallLogger()
+            self._call_logger = logger
+            logger.append(record)
+        except Exception:  # noqa: BLE001
+            pass
+
+    async def async_log_success_event(self, kwargs, response_obj, start_time, end_time):  # type: ignore[override]
+        self._log_call(kwargs, "success", None, start_time, end_time)
+
+    async def async_log_failure_event(self, kwargs, response_obj, start_time, end_time):  # type: ignore[override]
+        self._log_call(kwargs, "failure", kwargs.get("exception"), start_time, end_time)
+
+
+def _epoch(value: Any) -> float | None:
+    """LiteLLM passes datetimes; build_record wants epoch seconds."""
+    try:
+        return value.timestamp()
+    except AttributeError:
+        return value if isinstance(value, (int, float)) else None
 
 
 proxy_handler_instance = OpencodeSessionHook()
