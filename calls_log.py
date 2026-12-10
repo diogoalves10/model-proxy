@@ -2,7 +2,7 @@
 
 Used by `opencode_session.py` to record what the proxy did on each call: which
 alias the client asked for, where it was routed (@offpeak), the deployment that
-answered, fallbacks, latency, tokens and errors. The agent-traces UI joins these
+answered, fallbacks, latency, tokens and errors. External tooling can join these
 records to OpenCode sessions by `session` (the `x-opencode-session` id).
 
 Only metadata is logged: never message content, headers or keys.

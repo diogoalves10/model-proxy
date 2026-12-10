@@ -1,4 +1,4 @@
-# llm-gateway — Plan
+# model-proxy — Plan
 
 Local proxy that uses the **OpenCode Go** subscription as an LLM provider and exposes:
 
