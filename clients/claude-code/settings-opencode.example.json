@@ -1,14 +1,14 @@
 {
-  "_COMO_USAR": [
-    "Copia para settings-opencode.json (fica no .gitignore) e poe a master key do proxy.",
-    "Claude Code com modelos OpenCode Go, so nesta sessao:",
+  "_HOW_TO_USE": [
+    "Copy to settings-opencode.json (gitignored) and put in the proxy master key.",
+    "Claude Code with OpenCode Go models, this session only:",
     "  claude --settings <repo>\\clients\\claude-code\\settings-opencode.json",
-    "Requer o proxy a correr: .\\scripts\\start.ps1",
-    "JSON estrito: sem comentarios // ou /* */."
+    "Requires the proxy running: .\\scripts\\start.ps1",
+    "Strict JSON: no // or /* */ comments."
   ],
   "env": {
     "ANTHROPIC_BASE_URL": "http://127.0.0.1:4000",
-    "ANTHROPIC_AUTH_TOKEN": "<LITELLM_MASTER_KEY do .env>",
+    "ANTHROPIC_AUTH_TOKEN": "<LITELLM_MASTER_KEY from .env>",
     "ANTHROPIC_MODEL": "claude-sonnet-5-5",
     "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5",
     "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5",

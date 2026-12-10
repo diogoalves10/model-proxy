@@ -1,19 +1,19 @@
-"""Agente mínimo com tool calling através do gateway LiteLLM.
+"""Minimal tool-calling agent through the LiteLLM gateway.
 
-Como correr (PowerShell):
+How to run (PowerShell):
 
     $env:LITELLM_MASTER_KEY = "..."
-    python examples/agent_openai.py "pergunta"
+    python examples/agent_openai.py "question"
 
-Variáveis de ambiente:
-    LLM_GATEWAY_URL     (omissão: http://127.0.0.1:4000/v1)
-    LITELLM_MASTER_KEY  (obrigatória)
-    LLM_MODEL           (omissão: executor; alternativas: planner, fast)
+Environment variables:
+    LLM_GATEWAY_URL     (default: http://127.0.0.1:4000/v1)
+    LITELLM_MASTER_KEY  (required)
+    LLM_MODEL           (default: executor; alternatives: planner, fast)
 
-Nota: qualquer SDK compatível com OpenAI funciona com o gateway,
-bastando mudar o base_url e a api_key.
+Note: any OpenAI-compatible SDK works with the gateway;
+just change base_url and api_key.
 
-Dependência única: pip install openai
+Only dependency: pip install openai
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from typing import Any
 
 from openai import OpenAI
 
-DEFAULT_PROMPT = "Lê o docs/history/PLAN.md e resume a Fase 1 em 3 linhas."
+DEFAULT_PROMPT = "Read docs/history/PLAN.md and summarise Phase 1 in 3 lines."
 MAX_ITERATIONS = 8
 MAX_FILE_BYTES = 20 * 1024  # 20 KB
 
@@ -35,11 +35,11 @@ TOOLS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "read_file",
-            "description": "Lê um ficheiro de texto da pasta de trabalho atual (máx. 20 KB).",
+            "description": "Reads a text file from the current working folder (max. 20 KB).",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "Caminho relativo do ficheiro."}
+                    "path": {"type": "string", "description": "Relative path of the file."}
                 },
                 "required": ["path"],
             },
@@ -49,35 +49,35 @@ TOOLS: list[dict[str, Any]] = [
 
 
 def read_file(path: str) -> str:
-    """Lê um ficheiro de texto dentro do CWD; devolve erro em texto se falhar."""
+    """Reads a text file inside the CWD; returns the error as text on failure."""
     root = Path.cwd().resolve()
     target = (root / path).resolve()
-    # Impede acesso fora da pasta de trabalho
+    # Blocks access outside the working folder
     if not target.is_relative_to(root):
-        return "Erro: caminho fora da pasta de trabalho."
+        return "Error: path outside the working folder."
     if not target.is_file():
-        return f"Erro: ficheiro não encontrado: {path}"
+        return f"Error: file not found: {path}"
     if target.stat().st_size > MAX_FILE_BYTES:
-        return f"Erro: ficheiro excede {MAX_FILE_BYTES} bytes."
+        return f"Error: file exceeds {MAX_FILE_BYTES} bytes."
     try:
         return target.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
-        return f"Erro ao ler ficheiro: {exc}"
+        return f"Error reading file: {exc}"
 
 
 def run_tool(name: str, arguments: str) -> str:
-    """Executa a ferramenta pedida pelo modelo."""
+    """Runs the tool requested by the model."""
     if name != "read_file":
-        return f"Erro: ferramenta desconhecida: {name}"
+        return f"Error: unknown tool: {name}"
     try:
         args = json.loads(arguments or "{}")
         return read_file(str(args["path"]))
     except (json.JSONDecodeError, KeyError) as exc:
-        return f"Erro: argumentos inválidos: {exc}"
+        return f"Error: invalid arguments: {exc}"
 
 
 def run_agent(client: OpenAI, model: str, prompt: str) -> str:
-    """Ciclo do agente: chama o modelo, executa tools, repete até terminar."""
+    """Agent loop: calls the model, runs tools, repeats until done."""
     messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
     for _ in range(MAX_ITERATIONS):
         response = client.chat.completions.create(
@@ -93,14 +93,14 @@ def run_agent(client: OpenAI, model: str, prompt: str) -> str:
             messages.append(
                 {"role": "tool", "tool_call_id": call.id, "content": result}
             )
-    return f"Limite de {MAX_ITERATIONS} iterações atingido sem resposta final."
+    return f"Limit of {MAX_ITERATIONS} iterations reached without a final answer."
 
 
 def main() -> None:
-    """Lê configuração do ambiente, corre o agente e imprime a resposta."""
+    """Reads configuration from the environment, runs the agent and prints the answer."""
     api_key = os.environ.get("LITELLM_MASTER_KEY")
     if not api_key:
-        sys.exit("Erro: define LITELLM_MASTER_KEY (ex.: $env:LITELLM_MASTER_KEY = \"...\").")
+        sys.exit("Error: set LITELLM_MASTER_KEY (e.g. $env:LITELLM_MASTER_KEY = \"...\").")
     base_url = os.environ.get("LLM_GATEWAY_URL", "http://127.0.0.1:4000/v1")
     model = os.environ.get("LLM_MODEL", "executor")
     prompt = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_PROMPT

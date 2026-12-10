@@ -1,114 +1,114 @@
 # model-proxy
 
-## O que é
+## What it is
 
-Proxy LiteLLM local sobre a subscrição OpenCode Go. Expõe `/v1/messages` (formato Anthropic) para o Claude Code e `/v1/chat/completions` (formato OpenAI) para agentes próprios.
-Os clientes usam os aliases `planner`, `executor` e `fast`. Para o Claude Code há aliases com nomes Anthropic: `claude-opus-5-5` (= `planner` = kimi-k3), `claude-sonnet-5-5` (= `executor` = qwen3.8-max), `claude-haiku-5-5` (= `fast` = Haiku 5.5 real). Mapa em `config.yaml`.
+Local LiteLLM proxy over the OpenCode Go subscription. Exposes `/v1/messages` (Anthropic format) for Claude Code and `/v1/chat/completions` (OpenAI format) for your own agents.
+Clients use the `planner`, `executor` and `fast` aliases. For Claude Code there are Anthropic-named aliases: `claude-opus-5-5` (= `planner` = kimi-k3), `claude-sonnet-5-5` (= `executor` = qwen3.8-max), `claude-haiku-5-5` (= `fast` = real Haiku 5.5). Map in `config.yaml`.
 
-## Estrutura
+## Structure
 
-| Pasta / ficheiro | O que é |
+| Folder / file | What it is |
 |---|---|
-| `profiles.yaml` | fonte de verdade: modelos, aliases e perfis |
-| `scripts/build_config.py` | gera `config.yaml` e `routing.json` (ambos fora do git) |
-| `opencode_session.py`, `routing.py`, `tools_log.py` | hook do proxy: header de sessão, troca fora da ponta, log de tools |
-| `scripts/` | arrancar, trocar de perfil, smoke test, quota, autostart, `claude-gw.ps1` |
+| `profiles.yaml` | source of truth: models, aliases and profiles |
+| `scripts/build_config.py` | generates `config.yaml` and `routing.json` (both out of git) |
+| `opencode_session.py`, `routing.py`, `tools_log.py` | proxy hook: session header, off-peak swap, tools log |
+| `scripts/` | start, profile switch, smoke test, quota, autostart, `claude-gw.ps1` |
 | `tests/` | `.venv\Scripts\python -m unittest discover -s tests` |
-| `clients/claude-code/` | settings do Claude Code; copia `settings-opencode.example.json` para `settings-opencode.json` e põe a master key |
-| `clients/opencode/` | config do OpenCode CLI direto ao Go |
-| `examples/` | agente mínimo com tool calling através do proxy |
-| `MODELS.md` | política de modelos em vigor |
-| `docs/research/` | pesquisa e benchmarks que suportam o `MODELS.md` |
-| `docs/history/` | plano inicial e resumo de 2026-12-09 |
+| `clients/claude-code/` | Claude Code settings; copy `settings-opencode.example.json` to `settings-opencode.json` and put in the master key |
+| `clients/opencode/` | OpenCode CLI config, direct to Go |
+| `examples/` | minimal agent with tool calling through the proxy |
+| `MODELS.md` | current model policy |
+| `docs/research/` | research and benchmarks behind `MODELS.md` |
+| `docs/history/` | initial plan and 2026-12-09 summary |
 
-## Estado (2026-12-09): funcional
+## Status (2026-12-09): working
 
-- `scripts\smoke-test.ps1`: 6/6 testes passam (chat, messages, tool use, streaming).
-- Claude Code sem interface, via proxy: leu e escreveu ficheiros corretamente.
-- `~/.claude\settings.json` tem o bloco `env` a apontar para o proxy: o `claude` arranca direto com os modelos do Go, sem scripts.
-- Alternância testada: ver "Alternar para a subscrição Anthropic".
+- `scripts\smoke-test.ps1`: 6/6 tests pass (chat, messages, tool use, streaming).
+- Headless Claude Code, via proxy: read and wrote files correctly.
+- `~/.claude\settings.json` has the `env` block pointing at the proxy: `claude` starts directly with the Go models, no scripts.
+- Switching tested: see "Switching to the Anthropic subscription".
 
-## Trocar de modelo
+## Switching models
 
-**Global (todos os clientes de uma vez): perfis.** A fonte é o `profiles.yaml`. O `config.yaml` é gerado a partir dele: não o edites à mão.
+**Global (every client at once): profiles.** The source is `profiles.yaml`. `config.yaml` is generated from it: do not edit it by hand.
 
 ```powershell
-.\scripts\switch.ps1 auto     # Ember até 2026-12-15, depois Go (sozinho, a cada arranque)
-.\scripts\switch.ps1 ember    # Muse Ember por defeito, Go como fallback
-.\scripts\switch.ps1 go       # só OpenCode Go
-.\scripts\switch.ps1          # regenera depois de editares profiles.yaml
-.\scripts\switch.ps1 -Show    # mostra o perfil ativo
+.\scripts\switch.ps1 auto     # Ember until 2026-12-15, then Go (on its own, at each start)
+.\scripts\switch.ps1 ember    # Muse Ember by default, Go as fallback
+.\scripts\switch.ps1 go       # OpenCode Go only
+.\scripts\switch.ps1          # regenerates after you edit profiles.yaml
+.\scripts\switch.ps1 -Show    # shows the active profile
 ```
 
-O switch regenera o `config.yaml` e reinicia o proxy em cerca de 20 s. Os clientes não mudam nada, porque continuam a pedir `planner`, `executor`, `fast` ou `trivial`.
+The switch regenerates `config.yaml` and restarts the proxy in about 20 s. Clients change nothing, because they keep asking for `planner`, `executor`, `fast` or `trivial`.
 
-**Pontual (um pedido): pelo nome exato.** Todos os modelos do catálogo também estão disponíveis pelo nome: `model="kimi-k3.1-pro"`, `model="muse-ember"`, `model="minimax-m4"`, etc. Serve para os teus agentes, para o seletor do Copilot e para `/model` no Claude Code.
+**One-off (a single request): by exact name.** Every catalog model is also available by name: `model="kimi-k3.1-pro"`, `model="muse-ember"`, `model="minimax-m4"`, etc. Useful for your agents, the Copilot picker and `/model` in Claude Code.
 
-**Por subscrição:**
+**By subscription:**
 
-| Quero usar | Como |
+| I want to use | How |
 |---|---|
-| Anthropic | `claude` (por defeito, sem proxy) |
-| Proxy (Ember/Go) no Claude Code | `claude --settings <repo>\clients\claude-code\settings-opencode.json` |
-| Go no VS Code | painel OpenCode (extensão própria), seletor de modelo no topo |
-| Proxy nos agentes ou no Copilot | `base_url http://127.0.0.1:4000/v1` + alias |
+| Anthropic | `claude` (default, no proxy) |
+| Proxy (Ember/Go) in Claude Code | `claude --settings <repo>\clients\claude-code\settings-opencode.json` |
+| Go in VS Code | OpenCode panel (your own extension), model picker at the top |
+| Proxy in agents or Copilot | `base_url http://127.0.0.1:4000/v1` + alias |
 
-**Quota do Go:** `.\scripts\usage.ps1` mostra a janela de 5 h, a semana e o mês. Não gasta quota.
+**Go quota:** `.\scripts\usage.ps1` shows the 5 h window, the week and the month. It spends no quota.
 
-## Operação diária
+## Daily operation
 
-- **Arranque automático do proxy no login:** corre uma vez `.\scripts\install-autostart.ps1` (tarefa agendada `model-proxy`, escondida, log em `logs\proxy.log`). Remover: `-Uninstall`. Sem isto o proxy só corre se fizeres `.\scripts\start.ps1`.
-- **Smoke test:** `.\scripts\smoke-test.ps1` (com `-Upstream` lista os modelos reais do Go).
-- **Claude Code:** abre o `claude` normalmente.
-- **Nunca expor a porta 4000 à internet.**
+- **Automatic proxy start at login:** run `.\scripts\install-autostart.ps1` once (scheduled task `model-proxy`, hidden, log at `logs\proxy.log`). Remove with `-Uninstall`. Without this the proxy only runs if you run `.\scripts\start.ps1`.
+- **Smoke test:** `.\scripts\smoke-test.ps1` (with `-Upstream` it lists the real Go models).
+- **Claude Code:** open `claude` normally.
+- **Never expose port 4000 to the internet.**
 
-## Alternar para a subscrição Anthropic
+## Switching to the Anthropic subscription
 
-**Numa sessão pontual**, sem mexer no settings global:
+**In a one-off session**, without touching the global settings:
 
 ```powershell
 claude --settings <repo>\clients\claude-code\settings-anthropic.json
 ```
 
-Esse ficheiro repõe `ANTHROPIC_BASE_URL=https://api.anthropic.com` e esvazia `ANTHROPIC_AUTH_TOKEN` e os `*_MODEL`, ficando o login claude.ai e os modelos Anthropic reais.
+That file restores `ANTHROPIC_BASE_URL=https://api.anthropic.com` and empties `ANTHROPIC_AUTH_TOKEN` and the `*_MODEL` vars, leaving the claude.ai login and the real Anthropic models.
 
-**De forma permanente:** edita `~/.claude\settings.json` e apaga as variáveis do bloco `env` sem prefixo `ANTERIOR_` (ou o bloco `env` inteiro). As variáveis `ANTERIOR_*` guardam os valores anteriores e não têm efeito. Backup do ficheiro antes da mudança: `settings.json.bak-2026-12-09`.
+**Permanently:** edit `~/.claude\settings.json` and delete the variables in the `env` block without the `ANTERIOR_` prefix (or the whole `env` block). The `ANTERIOR_*` variables hold the previous values and have no effect. File backup before the change: `settings.json.bak-2026-12-09`.
 
-**Importante:** o `settings.json` do Claude Code tem de ser JSON estrito. Comentários `//` ou `/* */` fazem-no falhar o carregamento ("Invalid or malformed JSON") e o CLI segue sem os settings.
+**Important:** Claude Code's `settings.json` must be strict JSON. `//` or `/* */` comments make it fail to load ("Invalid or malformed JSON") and the CLI continues without the settings.
 
-## GitHub Copilot no VS Code
+## GitHub Copilot in VS Code
 
 Provider **Custom Endpoint**: `Chat: Manage Language Models` → Add provider → Custom Endpoint.
 - Base URL: `http://127.0.0.1:4000/v1`
 - Key: `LITELLM_MASTER_KEY`
-- Modelos: `planner`, `executor`, `fast` (ou os nomes Anthropic)
-- Tipo de API: Chat Completions (também aceita Anthropic Messages)
+- Models: `planner`, `executor`, `fast` (or the Anthropic names)
+- API type: Chat Completions (also accepts Anthropic Messages)
 
-Funciona no chat e no agent mode; as sugestões inline continuam na subscrição do Copilot.
+Works in chat and agent mode; inline suggestions stay on the Copilot subscription.
 
-## Primeiro arranque (setup do zero)
+## First start (from-scratch setup)
 
-1. Copia `.env.example` para `.env`.
-2. Preenche `OPENCODE_API_KEY` e gera a `LITELLM_MASTER_KEY` com o comando que está no `.env.example`.
-3. Arranca e valida, por esta ordem:
-   - (a) Num terminal: `.\scripts\start.ps1` (cria a venv e instala dependências na 1ª vez).
-   - (b) Noutro terminal: `.\scripts\smoke-test.ps1 -Upstream` (mostra os ids reais do Go e testa o proxy).
-   - (c) Se algum id estiver errado, ajusta o `profiles.yaml` e reinicia o `start.ps1` (o `config.yaml` é gerado).
-   - (d) `.\scripts\claude-gw.ps1` abre o Claude Code através do proxy (alternativa ao settings global).
+1. Copy `.env.example` to `.env`.
+2. Fill in `OPENCODE_API_KEY` and generate `LITELLM_MASTER_KEY` with the command in `.env.example`.
+3. Start and validate, in this order:
+   - (a) In one terminal: `.\scripts\start.ps1` (creates the venv and installs dependencies the 1st time).
+   - (b) In another terminal: `.\scripts\smoke-test.ps1 -Upstream` (shows the real Go ids and tests the proxy).
+   - (c) If any id is wrong, fix `profiles.yaml` and restart `start.ps1` (`config.yaml` is generated).
+   - (d) `.\scripts\claude-gw.ps1` opens Claude Code through the proxy (alternative to the global settings).
 
-Se o PowerShell bloquear os scripts:
+If PowerShell blocks the scripts:
 
 ```powershell
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-## Usar com agentes próprios
+## Using with your own agents
 
 - `base_url`: `http://127.0.0.1:4000/v1`
-- `api_key`: o valor de `LITELLM_MASTER_KEY`
-- `model`: um alias (`planner`, `executor` ou `fast`)
+- `api_key`: the value of `LITELLM_MASTER_KEY`
+- `model`: an alias (`planner`, `executor` or `fast`)
 
-SDK OpenAI:
+OpenAI SDK:
 
 ```python
 import os
@@ -120,12 +120,12 @@ client = OpenAI(
 )
 r = client.chat.completions.create(
     model="executor",
-    messages=[{"role": "user", "content": "Olá"}],
+    messages=[{"role": "user", "content": "Hello"}],
 )
 print(r.choices[0].message.content)
 ```
 
-SDK Anthropic (sem `/v1` no `base_url`):
+Anthropic SDK (without `/v1` in `base_url`):
 
 ```python
 import os
@@ -138,18 +138,18 @@ client = Anthropic(
 r = client.messages.create(
     model="planner",
     max_tokens=256,
-    messages=[{"role": "user", "content": "Olá"}],
+    messages=[{"role": "user", "content": "Hello"}],
 )
 print(r.content[0].text)
 ```
 
-Exemplo completo com tool calling: `examples/agent_openai.py`.
+Full tool-calling example: `examples/agent_openai.py`.
 
-## Variáveis que o claude-gw.ps1 define
+## Variables claude-gw.ps1 sets
 
-Só no âmbito do processo; não toca em ficheiros de definições.
+Process scope only; it does not touch settings files.
 
-| Variável | Valor |
+| Variable | Value |
 |---|---|
 | `ANTHROPIC_BASE_URL` | `http://127.0.0.1:4000` |
 | `ANTHROPIC_AUTH_TOKEN` | `LITELLM_MASTER_KEY` |
@@ -161,17 +161,17 @@ Só no âmbito do processo; não toca em ficheiros de definições.
 | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `1` |
 | `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` | `1` |
 
-Remove também `ANTHROPIC_API_KEY` e `OPENCODE_API_KEY` do processo. Um bloco `env` em `~/.claude/settings.json` sobrepõe-se a estas variáveis; verifica com `/status`.
+It also removes `ANTHROPIC_API_KEY` and `OPENCODE_API_KEY` from the process. An `env` block in `~/.claude/settings.json` overrides these variables; check with `/status`.
 
-## Limitações conhecidas
+## Known limitations
 
-- A Anthropic não suporta oficialmente o Claude Code com modelos não-Claude: tool calls, thinking e streaming podem falhar.
-- Nomes de alias personalizados podem falhar a validação de modelos do Claude Code. Se falhar, renomeia os aliases no `config.yaml` para ids tipo Claude.
-- Virtual keys por cliente exigem Postgres. O MVP usa só a master key.
-- O OpenCode Go pede um user agent próprio e um header `x-opencode-session` estável por conversa. Ainda não implementado (Fase 2 / hook).
-- Os limites da quota Go são partilhados (mensal; janela de 5h = 20%, semanal = 50%). O limite de concorrência não está documentado.
-- O proxy escuta só em `127.0.0.1`. Nunca o expor à internet.
+- Anthropic does not officially support Claude Code with non-Claude models: tool calls, thinking and streaming may fail.
+- Custom alias names may fail Claude Code's model validation. If so, rename the aliases in `config.yaml` to Claude-like ids.
+- Per-client virtual keys require Postgres. The MVP uses only the master key.
+- OpenCode Go asks for its own user agent and a stable per-conversation `x-opencode-session` header. Not yet implemented (Phase 2 / hook).
+- Go quota limits are shared (monthly; 5h window = 20%, weekly = 50%). The concurrency limit is not documented.
+- The proxy listens only on `127.0.0.1`. Never expose it to the internet.
 
-## Próximos passos
+## Next steps
 
-Ver a Fase 2 em [docs/history/PLAN.md](docs/history/PLAN.md#fase-2--escolha-automática-de-modelo).
+See Phase 2 in [docs/history/PLAN.md](docs/history/PLAN.md#phase-2--automatic-model-selection).

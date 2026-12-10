@@ -1,4 +1,4 @@
-"""Testes de tools_log (e da integração mínima com opencode_session)."""
+"""Tests for tools_log (and minimal integration with opencode_session)."""
 
 from __future__ import annotations
 
@@ -86,8 +86,8 @@ class FormatToolsLineTests(unittest.TestCase):
         self.assertEqual(format_tools_line("executor", ["a", "b", "c"]), "[tools] executor (3): a, b, c")
 
     def test_zero_tools_line(self) -> None:
-        self.assertEqual(format_tools_line("executor", []), "[tools] executor (0): sem tools")
-        self.assertEqual(format_tools_line("executor", None), "[tools] executor (0): sem tools")
+        self.assertEqual(format_tools_line("executor", []), "[tools] executor (0): no tools")
+        self.assertEqual(format_tools_line("executor", None), "[tools] executor (0): no tools")
 
     def test_exactly_at_limit_has_no_suffix(self) -> None:
         self.assertEqual(format_tools_line("executor", ["a", "b", "c"], limit=3), "[tools] executor (3): a, b, c")
@@ -143,7 +143,7 @@ class ToolSetTrackerTests(unittest.TestCase):
         for i in range(1000):
             self.assertTrue(tracker.changed(f"s{i}", "executor", ["a"]))
         self.assertEqual(len(tracker), 1000)
-        # A 1001.ª chave expulsa a mais antiga (s0).
+        # The 1001st key evicts the oldest one (s0).
         self.assertTrue(tracker.changed("s1000", "executor", ["a"]))
         self.assertEqual(len(tracker), 1000)
         self.assertTrue(tracker.changed("s0", "executor", ["a"]))
@@ -168,7 +168,7 @@ class PreCallHookToolsLogTests(unittest.TestCase):
     def _data(self, tools):
         return {
             "model": "fast",
-            "messages": [{"role": "user", "content": "ola"}],
+            "messages": [{"role": "user", "content": "hello"}],
             "tools": tools,
             "proxy_server_request": {"headers": {"x-opencode-session": "sess-test-tools"}},
         }
@@ -202,7 +202,7 @@ class PreCallHookToolsLogTests(unittest.TestCase):
         hook = opencode_session.OpencodeSessionHook()
         data = {
             "model": "executor",
-            "messages": [{"role": "user", "content": "ola"}],
+            "messages": [{"role": "user", "content": "hello"}],
             "tools": [{"name": "Read", "input_schema": {}}],
             "proxy_server_request": {"headers": {"x-opencode-session": "sess-test-routed"}},
         }
@@ -222,7 +222,7 @@ class PreCallHookToolsLogTests(unittest.TestCase):
         data["proxy_server_request"] = {"headers": {"x-opencode-session": "sess-test-odd"}}
         result, out = self._call(hook, data)
         self.assertIs(result, data)
-        self.assertIn("[tools] fast (0): sem tools", out)
+        self.assertIn("[tools] fast (0): no tools", out)
 
 
 if __name__ == "__main__":

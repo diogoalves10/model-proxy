@@ -1,14 +1,14 @@
-"""Hook LiteLLM: acrescenta os headers que o OpenCode Go exige.
+"""LiteLLM hook: adds the headers OpenCode Go requires.
 
-O Go rejeita pedidos sem `x-opencode-session` (erro MissingSessionID) e pede
-um user agent próprio. O id de sessão tem de ser estável por conversa:
+Go rejects requests without `x-opencode-session` (MissingSessionID error) and
+asks for its own user agent. The session id must be stable per conversation:
 
-1. o cliente manda `x-opencode-session` ou `x-session-id`: usa esse;
-2. o Claude Code manda `x-claude-code-session-id`: usa esse;
-3. senão: hash do system prompt + primeira mensagem do utilizador, que não
-   muda ao longo dos turnos da mesma conversa.
+1. the client sends `x-opencode-session` or `x-session-id`: use that;
+2. Claude Code sends `x-claude-code-session-id`: use that;
+3. otherwise: hash of the system prompt + first user message, which does not
+   change across the turns of the same conversation.
 
-Ligado no config.yaml em `litellm_settings.callbacks`.
+Wired in config.yaml under `litellm_settings.callbacks`.
 """
 
 from __future__ import annotations
@@ -27,14 +27,14 @@ SESSION_HEADERS = ("x-opencode-session", "x-session-id", "x-claude-code-session-
 
 
 def _request_headers(data: dict[str, Any]) -> dict[str, str]:
-    """Headers do pedido original do cliente, com nomes em minúsculas."""
+    """Headers of the client's original request, with lowercase names."""
     psr = data.get("proxy_server_request") or {}
     headers = psr.get("headers") or (data.get("metadata") or {}).get("headers") or {}
     return {str(k).lower(): str(v) for k, v in dict(headers).items()}
 
 
 def _first_turn_fingerprint(data: dict[str, Any]) -> str:
-    """Hash estável do início da conversa (system + 1ª mensagem do user)."""
+    """Stable hash of the start of the conversation (system + 1st user message)."""
     system = data.get("system")
     messages = data.get("messages") or []
     first_user = next((m.get("content") for m in messages if isinstance(m, dict) and m.get("role") == "user"), None)
@@ -45,7 +45,7 @@ def _first_turn_fingerprint(data: dict[str, Any]) -> str:
 
 
 def session_id_for(data: dict[str, Any]) -> str:
-    """Escolhe o id de sessão para este pedido."""
+    """Picks the session id for this request."""
     headers = _request_headers(data)
     for name in SESSION_HEADERS:
         value = headers.get(name, "").strip()
@@ -55,30 +55,30 @@ def session_id_for(data: dict[str, Any]) -> str:
 
 
 class OpencodeSessionHook(CustomLogger):
-    """Injeta `x-opencode-session` e `User-Agent` antes de cada chamada ao upstream."""
+    """Injects `x-opencode-session` and `User-Agent` before each upstream call."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         try:
             super().__init__(*args, **kwargs)
-        except Exception:  # noqa: BLE001 - o hook tem de poder ser importado sempre
+        except Exception:  # noqa: BLE001 - the hook must always be importable
             pass
         self._tool_tracker = ToolSetTracker()
 
     async def async_pre_call_hook(self, user_api_key_dict, cache, data: dict, call_type):  # type: ignore[override]
-        # Alias como veio do cliente, antes de qualquer troca @offpeak.
+        # Alias as sent by the client, before any @offpeak swap.
         requested_model = data.get("model") if isinstance(data, dict) else None
-        # Fora da ponta do DeepSeek: alias -> alias@offpeak (ver routing.py).
-        # Qualquer falha deixa o alias como veio (ordem normal, de ponta).
+        # Off-peak DeepSeek: alias -> alias@offpeak (see routing.py).
+        # Any failure leaves the alias as sent (normal, peak order).
         try:
             model = data.get("model")
             routed = route(model, load_routing()) if isinstance(model, str) else model
             if routed != model:
                 data["model"] = routed
-                print(f"[routing] {model} -> {routed} (DeepSeek fora da hora de ponta)", flush=True)
+                print(f"[routing] {model} -> {routed} (DeepSeek off-peak)", flush=True)
         except Exception as exc:  # noqa: BLE001
-            print(f"[routing] erro, sem troca: {exc}", flush=True)
-        # Regista as tools do pedido (uma vez por sessão/modelo e conjunto).
-        # Nunca pode partir o pedido: qualquer erro fica em silêncio.
+            print(f"[routing] error, no swap: {exc}", flush=True)
+        # Logs the request's tools (once per session/model and set).
+        # Must never break the request: any error stays silent.
         try:
             names = tool_names(data)
             tracker = getattr(self, "_tool_tracker", None)

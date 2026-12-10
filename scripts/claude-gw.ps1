@@ -1,9 +1,9 @@
 ﻿#
-# Lança o Claude Code através do proxy LiteLLM local.
-# Todas as variáveis são definidas apenas no âmbito Process (nunca toca em
-# ficheiros de definições do utilizador).
-# NOTA: se ~/.claude/settings.json tiver um bloco "env", este sobrepõe-se
-# às variáveis abaixo. Verifica com /status dentro do claude.
+# Launches Claude Code through the local LiteLLM proxy.
+# All variables are set in Process scope only (never touches
+# the user's settings files).
+# NOTE: if ~/.claude/settings.json has an "env" block, it overrides
+# the variables below. Check with /status inside claude.
 #
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -12,11 +12,11 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Import-DotEnv -Path (Join-Path $root '.env')
 
 if ([string]::IsNullOrWhiteSpace($env:LITELLM_MASTER_KEY)) {
-    Write-Host "LITELLM_MASTER_KEY está vazia no .env." -ForegroundColor Red
+    Write-Host "LITELLM_MASTER_KEY is empty in .env." -ForegroundColor Red
     exit 1
 }
 
-# Verificar se o proxy responde
+# Check whether the proxy responds
 $proxyOk = $false
 try {
     $r = Invoke-WebRequest -Uri 'http://127.0.0.1:4000/health/liveliness' -UseBasicParsing -TimeoutSec 3
@@ -26,7 +26,7 @@ catch {
     $proxyOk = $false
 }
 if (-not $proxyOk) {
-    Write-Host "Proxy não está a correr. Corre scripts\start.ps1 primeiro." -ForegroundColor Red
+    Write-Host "Proxy is not running. Run scripts\start.ps1 first." -ForegroundColor Red
     exit 1
 }
 
@@ -35,13 +35,13 @@ $env:ANTHROPIC_AUTH_TOKEN = $env:LITELLM_MASTER_KEY
 $env:ANTHROPIC_MODEL = 'planner'
 $env:ANTHROPIC_DEFAULT_OPUS_MODEL = 'planner'
 $env:ANTHROPIC_DEFAULT_SONNET_MODEL = 'executor'
-# Subagents e tarefas de fundo no nível fast (perfil ember-sub: Muse Ember, com fallback Go)
+# Subagents and background tasks on the fast tier (ember-sub profile: Muse Ember, Go fallback)
 $env:ANTHROPIC_DEFAULT_HAIKU_MODEL = 'fast'
 $env:CLAUDE_CODE_SUBAGENT_MODEL = 'fast'
 $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
 $env:CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS = '1'
 
-# ANTHROPIC_API_KEY conflita com AUTH_TOKEN; a chave upstream não é precisa no claude
+# ANTHROPIC_API_KEY conflicts with AUTH_TOKEN; the upstream key is not needed in claude
 Remove-Item Env:\ANTHROPIC_API_KEY -ErrorAction SilentlyContinue
 Remove-Item Env:\OPENCODE_API_KEY -ErrorAction SilentlyContinue
 

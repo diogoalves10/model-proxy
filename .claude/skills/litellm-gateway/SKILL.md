@@ -42,7 +42,7 @@ Health: `Invoke-WebRequest -UseBasicParsing http://127.0.0.1:4000/health/livelin
 4. Run `.\scripts\switch.ps1`, then `.\scripts\smoke-test.ps1`.
 5. Every catalog entry is also reachable by its exact name. **A model called by exact name has no fallback** unless one is defined.
 
-Model choice policy and benchmarks live in `MODELS.md`. Avoid models listed there as "a evitar".
+Model choice policy and benchmarks live in `MODELS.md`. Avoid the models listed there as "Do not use".
 
 ## Profiles
 
@@ -77,4 +77,4 @@ Go bills `deepseek-v4.1-flash` at 2x on weekdays, UTC 01:00-04:00 and 06:00-10:0
 - Edit `profiles.yaml`, never `config.yaml`.
 - Keep `num_retries: 1`: each retry spends quota.
 - Do not add keys per client or a database without asking: that is phase 2 in `docs/history/PLAN.md`.
-- UI and docs in this repo are in European Portuguese (pt-PT).
+- UI and docs in this repo are in English.

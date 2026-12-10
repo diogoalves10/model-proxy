@@ -1,8 +1,8 @@
-"""Registo das tools que cada cliente envia ao proxy (lógica pura, sem LiteLLM).
+"""Record of the tools each client sends to the proxy (pure logic, no LiteLLM).
 
-Usado por `opencode_session.py` para escrever no log (stdout -> logs/proxy.log)
-quais as tools de cada pedido, sem repetir a linha quando o conjunto não muda
-na mesma sessão/modelo.
+Used by `opencode_session.py` to write to the log (stdout -> logs/proxy.log)
+which tools each request carries, without repeating the line when the set does
+not change in the same session/model.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from typing import Any
 
 
 def tool_names(data: Any) -> list[str]:
-    """Nomes das tools em `data`, na ordem do pedido (OpenAI e Anthropic)."""
+    """Names of the tools in `data`, in request order (OpenAI and Anthropic)."""
     try:
         tools = data.get("tools") if isinstance(data, dict) else None
     except Exception:
@@ -38,7 +38,7 @@ def tool_names(data: Any) -> list[str]:
 
 
 def format_tools_line(model: Any, names: Any, limit: int = 40) -> str:
-    """Linha `[tools] ...` com os nomes (truncada acima de `limit`)."""
+    """`[tools] ...` line with the names (truncated above `limit`)."""
     if names is None:
         names_list: list[Any] = []
     elif isinstance(names, (str, bytes)):
@@ -56,7 +56,7 @@ def format_tools_line(model: Any, names: Any, limit: int = 40) -> str:
         lim = 0
     total = len(names_list)
     if total == 0:
-        return f"[tools] {model} (0): sem tools"
+        return f"[tools] {model} (0): no tools"
     shown = [str(n) for n in names_list[:lim]]
     text = ", ".join(shown)
     if total > lim:
@@ -66,7 +66,7 @@ def format_tools_line(model: Any, names: Any, limit: int = 40) -> str:
 
 
 class ToolSetTracker:
-    """Diz se o conjunto de tools de uma sessão mudou desde a última vez."""
+    """Says whether a session's tool set changed since last time."""
 
     MAX_KEYS = 1000
 
@@ -89,7 +89,7 @@ class ToolSetTracker:
         return (session_id, model)
 
     def changed(self, session_id: Any, model: Any, names: Any) -> bool:
-        """True na primeira vez e sempre que o conjunto ordenado muda."""
+        """True the first time and whenever the ordered set changes."""
         if names is None:
             names_list: list[Any] = []
         elif isinstance(names, (str, bytes)):

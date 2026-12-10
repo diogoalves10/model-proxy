@@ -1,6 +1,6 @@
-﻿# Smoke test do gateway LiteLLM local (http://127.0.0.1:4000).
+﻿# Smoke test of the local LiteLLM gateway (http://127.0.0.1:4000).
 # Uso: .\scripts\smoke-test.ps1 [-Upstream]
-# Codigo de saida = numero de falhas.
+# Exit code = number of failures.
 param(
     [switch]$Upstream
 )
@@ -13,7 +13,7 @@ $envFile = Join-Path $root '.env'
 $base = 'http://127.0.0.1:4000'
 $timeout = 60
 
-# Carrega .env (KEY=VALUE, '#' = comentario) para um hashtable local
+# Loads .env (KEY=VALUE, '#' = comment) into a local hashtable
 $cfg = @{}
 if (Test-Path $envFile) {
     foreach ($line in (Get-Content -LiteralPath $envFile -Encoding UTF8)) {
@@ -29,22 +29,21 @@ if (Test-Path $envFile) {
         $cfg[$k] = $v
     }
 } else {
-    Write-Host "[AVISO] Ficheiro .env nao encontrado: $envFile"
+    Write-Host "[WARNING] .env file not found: $envFile"
 }
 $master = $cfg['LITELLM_MASTER_KEY']
 $ocKey = $cfg['OPENCODE_API_KEY']
 
-# Textos com acentos construidos por codigo (evita problemas de encoding do ficheiro)
-$o = [string][char]0xF3   # o com acento agudo
-$a = [string][char]0xE3   # a com til
-$msgOk = "Responde s$($o): ok"
-$msgHora = "Que horas s$($a)o? Usa a tool."
+# Plain test prompts (no accents needed)
 
-$script:falhas = 0
+$msgOk = "Reply: ok"
+$msgHora = "What time is it? Use the tool."
+
+$script:failures = 0
 function Ok([string]$m) { Write-Host "[OK] $m" }
-function Falha([string]$m) { Write-Host "[FALHA] $m"; $script:falhas++ }
+function Fail([string]$m) { Write-Host "[FAIL] $m"; $script:failures++ }
 
-function Get-Erro($e) {
+function Get-Error($e) {
     $m = $e.Exception.Message
     try {
         if ($e.Exception.Response) {
@@ -56,9 +55,9 @@ function Get-Erro($e) {
 
 function ConvertTo-Bytes($obj) {
     $json = $obj | ConvertTo-Json -Depth 10 -Compress
-    # Vírgula unária: impede o PowerShell de desenrolar o byte[] em object[]
+    # Unary comma: stops PowerShell unrolling the byte[] into object[]
     return ,[Text.Encoding]::UTF8.GetBytes($json)
-    # Nota: os modelos fazem reasoning antes do texto; max_tokens baixo deixa o texto vazio.
+    # Note: models reason before the text; a low max_tokens leaves the text empty.
 }
 
 function Get-AuthHeaders($key) {
@@ -72,62 +71,62 @@ function Get-AnthropicHeaders($key) {
     }
 }
 
-# ---------- Teste 0: modelos upstream (opcional) ----------
+# ---------- Test 0: upstream models (optional) ----------
 if ($Upstream) {
-    Write-Host '--- Teste 0: lista de modelos upstream OpenCode Go ---'
+    Write-Host '--- Test 0: OpenCode Go upstream model list ---'
     if (-not $ocKey) {
-        Falha 'OPENCODE_API_KEY em falta no .env'
+        Fail 'OPENCODE_API_KEY missing from .env'
     } else {
         $urls = @(
             'https://opencode.ai/inference/go/v1/models',
             'https://opencode.ai/zen/go/v1/models'
         )
-        $funcionou = $false
+        $worked = $false
         foreach ($u in $urls) {
             try {
                 $r = Invoke-RestMethod -Uri $u -Method Get -Headers (Get-AuthHeaders $ocKey) -UseBasicParsing -TimeoutSec $timeout
                 $ids = @()
                 if ($r.data) { $ids = @($r.data | ForEach-Object { $_.id }) }
-                Ok "Upstream respondeu em $u ($($ids.Count) modelos)"
+                Ok "Upstream answered at $u ($($ids.Count) models)"
                 foreach ($id in $ids) { Write-Host "    $id" }
-                $funcionou = $true
+                $worked = $true
                 break
             } catch {
-                Write-Host "    $u falhou: $(Get-Erro $_)"
+                Write-Host "    $u failed: $(Get-Error $_)"
             }
         }
-        if (-not $funcionou) { Falha 'Nenhum endpoint upstream respondeu' }
+        if (-not $worked) { Fail 'No upstream endpoint answered' }
     }
 }
 
 if (-not $master) {
-    Write-Host '[AVISO] LITELLM_MASTER_KEY em falta no .env; testes autenticados vao falhar'
+    Write-Host '[WARNING] LITELLM_MASTER_KEY missing from .env; authenticated tests will fail'
 }
 
-# ---------- Teste 1: liveliness ----------
-Write-Host '--- Teste 1: /health/liveliness ---'
+# ---------- Test 1: liveliness ----------
+Write-Host '--- Test 1: /health/liveliness ---'
 try {
     $r = Invoke-WebRequest -Uri "$base/health/liveliness" -Method Get -UseBasicParsing -TimeoutSec $timeout
-    if ($r.StatusCode -eq 200) { Ok 'Proxy vivo' } else { Falha "Estado HTTP $($r.StatusCode)" }
+    if ($r.StatusCode -eq 200) { Ok 'Proxy alive' } else { Fail "HTTP status $($r.StatusCode)" }
 } catch {
-    Falha "Proxy inacessivel: $(Get-Erro $_)"
+    Fail "Proxy unreachable: $(Get-Error $_)"
 }
 
-# ---------- Teste 2: modelos ----------
-Write-Host '--- Teste 2: /v1/models ---'
+# ---------- Test 2: models ----------
+Write-Host '--- Test 2: /v1/models ---'
 try {
     $r = Invoke-RestMethod -Uri "$base/v1/models" -Method Get -Headers (Get-AuthHeaders $master) -UseBasicParsing -TimeoutSec $timeout
     $ids = @($r.data | ForEach-Object { $_.id })
     $em = @()
     foreach ($m in @('planner', 'executor', 'fast')) { if ($ids -notcontains $m) { $em += $m } }
-    if ($em.Count -eq 0) { Ok 'planner, executor e fast listados' }
-    else { Falha ("Aliases em falta: " + ($em -join ', ') + " (encontrados: " + ($ids -join ', ') + ")") }
+    if ($em.Count -eq 0) { Ok 'planner, executor and fast listed' }
+    else { Fail ("Missing aliases: " + ($em -join ', ') + " (found: " + ($ids -join ', ') + ")") }
 } catch {
-    Falha "Erro ao listar modelos: $(Get-Erro $_)"
+    Fail "Error listing models: $(Get-Error $_)"
 }
 
-# ---------- Teste 3: chat/completions ----------
-Write-Host '--- Teste 3: /v1/chat/completions (executor) ---'
+# ---------- Test 3: chat/completions ----------
+Write-Host '--- Test 3: /v1/chat/completions (executor) ---'
 try {
     $body = @{
         model      = 'executor'
@@ -139,14 +138,14 @@ try {
         -ContentType 'application/json; charset=utf-8' -Body (ConvertTo-Bytes $body) -UseBasicParsing -TimeoutSec $timeout
     $sw.Stop()
     $txt = $r.choices[0].message.content
-    if ($txt) { Ok "Resposta: '$txt' ($($sw.ElapsedMilliseconds) ms)" }
-    else { Falha "Resposta sem texto ($($sw.ElapsedMilliseconds) ms)" }
+    if ($txt) { Ok "Reply: '$txt' ($($sw.ElapsedMilliseconds) ms)" }
+    else { Fail "No text in reply ($($sw.ElapsedMilliseconds) ms)" }
 } catch {
-    Falha "Erro no chat/completions: $(Get-Erro $_)"
+    Fail "Error in chat/completions: $(Get-Error $_)"
 }
 
-# ---------- Teste 4: /v1/messages (Anthropic) ----------
-Write-Host '--- Teste 4: /v1/messages (planner) ---'
+# ---------- Test 4: /v1/messages (Anthropic) ----------
+Write-Host '--- Test 4: /v1/messages (planner) ---'
 try {
     $body = @{
         model      = 'planner'
@@ -158,21 +157,21 @@ try {
         -ContentType 'application/json; charset=utf-8' -Body (ConvertTo-Bytes $body) -UseBasicParsing -TimeoutSec $timeout
     $sw.Stop()
     $txt = (@($r.content | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join '')
-    if ($txt) { Ok "Resposta: '$txt' ($($sw.ElapsedMilliseconds) ms)" }
-    else { Falha "Sem bloco de texto na resposta ($($sw.ElapsedMilliseconds) ms)" }
+    if ($txt) { Ok "Reply: '$txt' ($($sw.ElapsedMilliseconds) ms)" }
+    else { Fail "No text block in reply ($($sw.ElapsedMilliseconds) ms)" }
 } catch {
-    Falha "Erro no /v1/messages: $(Get-Erro $_)"
+    Fail "Error in /v1/messages: $(Get-Error $_)"
 }
 
-# ---------- Teste 5: tool_use ----------
-Write-Host '--- Teste 5: /v1/messages com tool (executor) ---'
+# ---------- Test 5: tool_use ----------
+Write-Host '--- Test 5: /v1/messages with tool (executor) ---'
 try {
     $body = @{
         model      = 'executor'
         max_tokens = 200
         tools      = @(@{
                 name         = 'get_time'
-                description  = 'Devolve a hora atual.'
+                description  = 'Returns the current time.'
                 input_schema = @{ type = 'object'; properties = @{} }
             })
         messages   = @(@{ role = 'user'; content = $msgHora })
@@ -183,16 +182,16 @@ try {
     $sw.Stop()
     $tu = @($r.content | Where-Object { $_.type -eq 'tool_use' })
     if ($tu.Count -gt 0 -and $r.stop_reason -eq 'tool_use') {
-        Ok "tool_use recebido: $($tu[0].name) ($($sw.ElapsedMilliseconds) ms)"
+        Ok "tool_use received: $($tu[0].name) ($($sw.ElapsedMilliseconds) ms)"
     } else {
-        Falha "Sem tool_use (blocos tool_use: $($tu.Count); stop_reason=$($r.stop_reason))"
+        Fail "No tool_use (tool_use blocks: $($tu.Count); stop_reason=$($r.stop_reason))"
     }
 } catch {
-    Falha "Erro no teste de tool: $(Get-Erro $_)"
+    Fail "Error in tool test: $(Get-Error $_)"
 }
 
-# ---------- Teste 6: streaming ----------
-Write-Host '--- Teste 6: /v1/messages com stream ---'
+# ---------- Test 6: streaming ----------
+Write-Host '--- Test 6: /v1/messages with stream ---'
 try {
     $body = @{
         model      = 'planner'
@@ -205,16 +204,16 @@ try {
     $raw = $r.Content
     if ($raw -is [byte[]]) { $raw = [Text.Encoding]::UTF8.GetString($raw) }
     $raw = [string]$raw
-    $temStart = $raw.Contains('event: message_start')
-    $temStop = $raw.Contains('event: message_stop')
-    if ($temStart -and $temStop) { Ok 'Eventos message_start e message_stop presentes' }
-    else { Falha "Eventos em falta (message_start=$temStart, message_stop=$temStop)" }
+    $hasStart = $raw.Contains('event: message_start')
+    $hasStop = $raw.Contains('event: message_stop')
+    if ($hasStart -and $hasStop) { Ok 'message_start and message_stop events present' }
+    else { Fail "Missing events (message_start=$hasStart, message_stop=$hasStop)" }
 } catch {
-    Falha "Erro no streaming: $(Get-Erro $_)"
+    Fail "Error in streaming: $(Get-Error $_)"
 }
 
-# ---------- Resumo ----------
+# ---------- Summary ----------
 Write-Host ''
-if ($script:falhas -eq 0) { Write-Host 'Resumo: todos os testes passaram.' }
-else { Write-Host "Resumo: $($script:falhas) falha(s)." }
-exit $script:falhas
+if ($script:failures -eq 0) { Write-Host 'Summary: all tests passed.' }
+else { Write-Host "Summary: $($script:failures) failure(s)." }
+exit $script:failures

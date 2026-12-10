@@ -1,4 +1,4 @@
-﻿# Carregador partilhado de .env (dot-source: . "$PSScriptRoot\_env.ps1")
+﻿# Shared .env loader (dot-source: . "$PSScriptRoot\_env.ps1")
 
 function Import-DotEnv {
     param(
@@ -6,8 +6,8 @@ function Import-DotEnv {
     )
 
     if (-not (Test-Path -LiteralPath $Path)) {
-        Write-Host "Ficheiro .env não encontrado: $Path" -ForegroundColor Red
-        Write-Host "Cria-o a partir do .env.example e preenche as chaves." -ForegroundColor Yellow
+        Write-Host ".env file not found: $Path" -ForegroundColor Red
+        Write-Host "Create it from .env.example and fill in the keys." -ForegroundColor Yellow
         exit 1
     }
 
@@ -21,7 +21,7 @@ function Import-DotEnv {
         $name = $t.Substring(0, $idx).Trim()
         $value = $t.Substring($idx + 1).Trim()
 
-        # Remove aspas envolventes (simples ou duplas)
+        # Strip wrapping quotes (single or double)
         if ($value.Length -ge 2) {
             $first = $value[0]
             $last = $value[$value.Length - 1]
@@ -30,7 +30,7 @@ function Import-DotEnv {
             }
         }
 
-        # Apenas âmbito Process
+        # Process scope only
         [Environment]::SetEnvironmentVariable($name, $value, 'Process')
     }
 }

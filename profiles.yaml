@@ -1,14 +1,14 @@
-# Fonte de verdade dos modelos do proxy. O config.yaml é GERADO a partir daqui.
-# Trocar de perfil:   .\scripts\switch.ps1 ember-sub | ember | go | auto
-# Depois de editar:   .\scripts\switch.ps1        (regenera e reinicia o proxy)
+# Source of truth for the proxy's models. config.yaml is GENERATED from here.
+# Switch profile:   .\scripts\switch.ps1 ember-sub | ember | go | auto
+# After editing:    .\scripts\switch.ps1        (regenerates and restarts the proxy)
 #
-# Cada alias aponta para uma lista: o 1.º é o principal, os seguintes são fallbacks.
-# Todos os modelos do catálogo ficam também acessíveis pelo nome exato
-# (ex.: model="kimi-k3.1-pro"), para escolher um modelo pontualmente.
+# Each alias points to a list: the 1st is primary, the rest are fallbacks.
+# Every catalog model is also reachable by exact name
+# (e.g. model="kimi-k3.1-pro"), for picking a model one-off.
 
-# --- Catálogo: nome -> parâmetros LiteLLM ------------------------------------
+# --- Catalog: name -> LiteLLM params ------------------------------------------
 catalog:
-  # OpenCode Go (quota em dólares; 5 h = 20% do mês)
+  # OpenCode Go (quota in dollars; 5 h = 20% of the month)
   kimi-k3.1-pro:       { model: opencode_go/kimi-k3.1-pro,       api_key: os.environ/OPENCODE_API_KEY, allowed_openai_params: [reasoning_effort], rpm: 10 }
   glm-5.4:             { model: opencode_go/glm-5.4,             api_key: os.environ/OPENCODE_API_KEY, allowed_openai_params: [reasoning_effort], rpm: 10 }
   minimax-m4:          { model: opencode_go/minimax-m4,          api_key: os.environ/OPENCODE_API_KEY, allowed_openai_params: [reasoning_effort], rpm: 30 }
@@ -16,16 +16,16 @@ catalog:
   deepseek-v4.1-flash: { model: opencode_go/deepseek-v4.1-flash, api_key: os.environ/OPENCODE_API_KEY, allowed_openai_params: [reasoning_effort], rpm: 60 }
   minimax-m3.1-flash:  { model: opencode_go/minimax-m3.1-flash,  api_key: os.environ/OPENCODE_API_KEY, allowed_openai_params: [reasoning_effort], rpm: 60 }
   gpt-6-luna:          { model: opencode_go/gpt-6-luna,          api_key: os.environ/OPENCODE_API_KEY, allowed_openai_params: [reasoning_effort], rpm: 60 }
-  # Mais barato do Go ($0.07/$0.281 por 1M, quota $100/mês): tarefas triviais
+  # Cheapest on Go ($0.07/$0.281 per 1M, $100/month quota): trivial tasks
   hy4-flash:           { model: opencode_go/hy4-flash,           api_key: os.environ/OPENCODE_API_KEY, allowed_openai_params: [reasoning_effort], rpm: 60 }
-  # Meta Model API: Muse Ember 1.1 grátis até 2026-12-15 23:59 PT (depois $0.07/$0.35 por 1M)
+  # Meta Model API: Muse Ember 1.1 free until 2026-12-15 23:59 PT (then $0.07/$0.35 per 1M)
   muse-ember:          { model: openai/muse-ember-1.1, api_base: "https://api.meta.ai/v1", api_key: os.environ/META_MODEL_API_KEY, rpm: 120,
                          model_info: { supports_reasoning: true } }
 
-# --- Perfis ----------------------------------------------------------------
+# --- Profiles ---------------------------------------------------------------
 profiles:
-  # Só subagents/tarefas de fundo no Ember (níveis fast e trivial); planner e
-  # executor ficam no Go. Usado pelo Claude Code: haiku e subagents = fast.
+  # Only subagents/background tasks on Ember (fast and trivial tiers); planner and
+  # executor stay on Go. Used by Claude Code: haiku and subagents = fast.
   ember-sub:
     until: "2026-12-15T23:59:00-08:00"
     planner:  [kimi-k3.1-pro, glm-5.4]
@@ -33,7 +33,7 @@ profiles:
     fast:     [muse-ember, deepseek-v4.1-flash, minimax-m3.1-flash]
     trivial:  [muse-ember, hy4-flash, gpt-6-luna]
 
-  # Ember por defeito enquanto é grátis; se falhar (limite, erro), cai para o Go.
+  # Ember by default while it is free; on failure (limit, error), falls back to Go.
   ember:
     until: "2026-12-15T23:59:00-08:00"
     planner:  [muse-ember, kimi-k3.1-pro, glm-5.4]
@@ -41,19 +41,19 @@ profiles:
     fast:     [muse-ember, deepseek-v4.1-flash, minimax-m3.1-flash]
     trivial:  [muse-ember, hy4-flash, gpt-6-luna]
 
-  # Só OpenCode Go (política do MODELS.md).
+  # OpenCode Go only (MODELS.md policy).
   go:
     planner:  [kimi-k3.1-pro, glm-5.4]
     executor: [step-5, minimax-m4]
     fast:     [deepseek-v4.1-flash, minimax-m3.1-flash]
     trivial:  [hy4-flash, gpt-6-luna, deepseek-v4.1-flash]
 
-# --- DeepSeek fora da hora de ponta ------------------------------------------
-# O Go cobra o DeepSeek V4.1 Flash a dobrar nos dias úteis (UTC) 01:00-04:00 e
-# 06:00-10:00 (em Lisboa, no inverno, é a mesma hora). Fora dessas janelas, os
-# níveis em `tiers` põem o DeepSeek à frente (atrás só de modelos grátis como o
-# Ember); dentro delas fica a ordem normal do perfil. Troca feita pelo hook do
-# proxy (routing.py), sem reiniciar. Fonte: cost.multipliers em
+# --- DeepSeek off-peak ---------------------------------------------------------
+# Go charges double for DeepSeek V4.1 Flash on weekdays (UTC) 01:00-04:00 and
+# 06:00-10:00 (in Lisbon, in winter, that is the same clock time). Outside those
+# windows, the tiers in `tiers` put DeepSeek first (behind only free models like
+# Ember); inside them the profile's normal order applies. Swap done by the proxy
+# hook (routing.py), no restart. Source: cost.multipliers at
 # https://opencode.ai/inference/go/v1/models (2026-12-10).
 offpeak:
   model: deepseek-v4.1-flash
@@ -63,15 +63,15 @@ offpeak:
     days: [mon, tue, wed, thu, fri]
     hours: [["01:00", "04:00"], ["06:00", "10:00"]]
 
-# "auto" = ember até à data `until`, depois go.
+# "auto" = ember until the `until` date, then go.
 auto_order: [ember-sub, go]
 
-# Aliases com nomes Anthropic (Claude Code via settings-opencode.json) -> nível
+# Anthropic-named aliases (Claude Code via settings-opencode.json) -> tier
 claude_aliases:
   claude-opus-5-5: planner
   claude-sonnet-5-5: executor
   claude-haiku-5-5: fast
 
-# Contexto estourou: passa para outro nível
+# Context overflow: move to another tier
 context_window_fallbacks:
   executor: planner

@@ -1,10 +1,10 @@
-﻿# Troca o perfil de modelos do proxy, regenera config.yaml e reinicia o proxy.
-#   .\scripts\switch.ps1 ember-sub -> Muse Ember só em fast/trivial (subagents), resto no Go
-#   .\scripts\switch.ps1 ember   -> Muse Ember por defeito, Go como fallback
-#   .\scripts\switch.ps1 go      -> só OpenCode Go
-#   .\scripts\switch.ps1 auto    -> ember-sub até 2026-12-15, depois go
-#   .\scripts\switch.ps1         -> regenera com o perfil atual (depois de editar profiles.yaml)
-#   .\scripts\switch.ps1 -Show   -> só mostra o perfil ativo
+﻿# Switches the proxy model profile, regenerates config.yaml and restarts the proxy.
+#   .\scripts\switch.ps1 ember-sub -> Muse Ember only on fast/trivial (subagents), rest on Go
+#   .\scripts\switch.ps1 ember   -> Muse Ember by default, Go as fallback
+#   .\scripts\switch.ps1 go      -> OpenCode Go only
+#   .\scripts\switch.ps1 auto    -> ember-sub until 2026-12-15, then go
+#   .\scripts\switch.ps1         -> regenerates with the current profile (after editing profiles.yaml)
+#   .\scripts\switch.ps1 -Show   -> only shows the active profile
 param(
     [ValidateSet('ember-sub', 'ember', 'go', 'auto', '')]
     [string]$Profile = '',
@@ -25,22 +25,22 @@ if ($Profile) { Set-Content -Path (Join-Path $root '.profile') -Value $Profile -
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($NoRestart) { exit 0 }
 
-# Reinicia o proxy na porta 4000, se estiver a correr (só se for um processo do LiteLLM)
+# Restarts the proxy on port 4000, if running (only if it is a LiteLLM process)
 $listener = Get-NetTCPConnection -LocalPort 4000 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($listener) {
-    # No Windows o python da venv delega no interpretador base: identificar pela linha de comando
+    # On Windows the venv python delegates to the base interpreter: identify by command line
     $p = Get-CimInstance Win32_Process -Filter "ProcessId = $($listener.OwningProcess)" -ErrorAction SilentlyContinue
     if ($p -and $p.CommandLine -match 'litellm' -and $p.CommandLine -like "*$root*") {
-        Write-Host "A parar o proxy (PID $($p.ProcessId))..." -ForegroundColor Yellow
+        Write-Host "Stopping the proxy (PID $($p.ProcessId))..." -ForegroundColor Yellow
         Stop-Process -Id $p.ProcessId -Force
         Start-Sleep -Milliseconds 800
     } elseif ($p) {
-        Write-Host "A porta 4000 está ocupada por outro programa ($($p.Name)). Não reiniciei." -ForegroundColor Red
+        Write-Host "Port 4000 is busy with another program ($($p.Name)). Not restarted." -ForegroundColor Red
         exit 1
     }
 }
 
-# Arranque escondido: litellm.exe direto, com as variáveis do .env neste processo
+# Hidden start: litellm.exe directly, with this process's .env variables
 . "$PSScriptRoot\_env.ps1"
 Import-DotEnv -Path (Join-Path $root '.env')
 $env:PYTHONIOENCODING = 'utf-8'
@@ -52,11 +52,11 @@ Start-Process -FilePath (Join-Path $root '.venv\Scripts\litellm.exe') -WorkingDi
 for ($i = 0; $i -lt 120; $i++) {
     try {
         if ((Invoke-WebRequest http://127.0.0.1:4000/health/liveliness -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200) {
-            Write-Host "Proxy a correr em http://127.0.0.1:4000 (log: logs\proxy.log)" -ForegroundColor Green
+            Write-Host "Proxy running at http://127.0.0.1:4000 (log: logs\proxy.log)" -ForegroundColor Green
             exit 0
         }
     } catch { }
     Start-Sleep -Milliseconds 750
 }
-Write-Host "O proxy não respondeu em 90 s. Vê logs\proxy.log e logs\proxy.err.log." -ForegroundColor Red
+Write-Host "The proxy did not respond in 90 s. See logs\proxy.log and logs\proxy.err.log." -ForegroundColor Red
 exit 1

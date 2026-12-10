@@ -1,179 +1,179 @@
-# llm-gateway — Plano
+# llm-gateway — Plan
 
-Proxy local que usa a subscrição **OpenCode Go** como provider de LLMs e expõe:
+Local proxy that uses the **OpenCode Go** subscription as an LLM provider and exposes:
 
-- `/v1/messages` (formato Anthropic), para o **Claude Code**;
-- `/v1/chat/completions` (formato OpenAI), para os **agentes próprios**.
+- `/v1/messages` (Anthropic format), for **Claude Code**;
+- `/v1/chat/completions` (OpenAI format), for your **own agents**.
 
-Base: **LiteLLM Proxy** (Python 3.12, sem Docker; o ambiente atual não tem `uv` nem `docker`).
-
----
-
-## Execução com subagents
-
-**Regra:** as tarefas independentes entre si correm em paralelo, cada uma num subagent. O agente principal só orquestra: divide o trabalho, junta os resultados, decide e valida.
-
-**Modelos permitidos para subagents:** no máximo **Sonnet**. Nunca usar Opus nem nenhum modelo acima de Sonnet num subagent.
-
-- `haiku`: pesquisa simples, leitura de docs, ficheiros mecânicos (boilerplate, `.gitignore`, `.env.example`).
-- `sonnet`: código com lógica (hooks, scripts de eval), síntese de pesquisa, review.
-- Ao lançar um subagent, passar `model` explicitamente. Não confiar no default, que pode herdar um modelo acima de Sonnet. Não usar `subagent_type: "fork"`, porque ignora o `model` e herda o modelo do principal.
-
-**Regras de delegação:**
-
-- Cada subagent recebe um prompt autocontido: objetivo, ficheiros que pode tocar, formato do output e critério de feito.
-- Dois subagents concorrentes nunca editam o mesmo ficheiro.
-- Uma tarefa que depende do resultado de outra espera por ela. Não se lança em paralelo.
-- Os outputs voltam ao principal como resumo curto (factos, paths, decisões), não como dumps.
-- Ações com credenciais (criar a subscrição, gerar keys) ficam com o utilizador, nunca com um subagent.
+Base: **LiteLLM Proxy** (Python 3.12, no Docker; the current environment has neither `uv` nor `docker`).
 
 ---
 
-## Fase 1 — MVP: Claude Code + endpoint partilhado
+## Running with subagents
 
-**Objetivo:** o Claude Code funciona através do proxy, e qualquer agente consome o mesmo endpoint com uma key.
+**Rule:** independent tasks run in parallel, each in a subagent. The main agent only orchestrates: splits the work, joins the results, decides and validates.
 
-### 1.1 Estrutura
+**Models allowed for subagents:** at most **Sonnet**. Never use Opus or any model above Sonnet in a subagent.
+
+- `haiku`: simple research, doc reading, mechanical files (boilerplate, `.gitignore`, `.env.example`).
+- `sonnet`: code with logic (hooks, eval scripts), research synthesis, review.
+- When launching a subagent, pass `model` explicitly. Do not trust the default, which may inherit a model above Sonnet. Do not use `subagent_type: "fork"`, because it ignores `model` and inherits the main agent's model.
+
+**Delegation rules:**
+
+- Each subagent gets a self-contained prompt: goal, files it may touch, output format and done criterion.
+- Two concurrent subagents never edit the same file.
+- A task that depends on another's result waits for it. It is not launched in parallel.
+- Outputs return to the main agent as short summaries (facts, paths, decisions), not as dumps.
+- Credential actions (creating the subscription, generating keys) stay with the user, never with a subagent.
+
+---
+
+## Phase 1 — MVP: Claude Code + shared endpoint
+
+**Goal:** Claude Code works through the proxy, and any agent consumes the same endpoint with one key.
+
+### 1.1 Structure
 
 ```
 <repo>\
 ├─ PLAN.md
-├─ README.md            # como arrancar e ligar clientes
-├─ .env                 # OPENCODE_API_KEY, LITELLM_MASTER_KEY (fora do git)
+├─ README.md            # how to start and connect clients
+├─ .env                 # OPENCODE_API_KEY, LITELLM_MASTER_KEY (out of git)
 ├─ .env.example
 ├─ .gitignore           # .env, .venv, logs
-├─ requirements.txt     # litellm[proxy] com versão fixa
-├─ config.yaml          # model_list + settings do LiteLLM
+├─ requirements.txt     # litellm[proxy] with a pinned version
+├─ config.yaml          # model_list + LiteLLM settings
 ├─ scripts\
-│  ├─ start.ps1         # ativa o venv, carrega o .env e arranca na porta 4000
-│  ├─ claude-gw.ps1     # define ANTHROPIC_* e lança o `claude`
-│  └─ smoke-test.ps1    # testa /v1/models, /v1/chat/completions e /v1/messages
+│  ├─ start.ps1         # activates the venv, loads .env and starts on port 4000
+│  ├─ claude-gw.ps1     # sets ANTHROPIC_* and launches `claude`
+│  └─ smoke-test.ps1    # tests /v1/models, /v1/chat/completions and /v1/messages
 └─ examples\
-   └─ agent_openai.py   # agente mínimo com o SDK OpenAI apontado ao proxy
+   └─ agent_openai.py   # minimal agent with the OpenAI SDK pointed at the proxy
 ```
 
-### 1.2 Passos
+### 1.2 Steps
 
-1. Criar a subscrição OpenCode Go e gerar a API key em `opencode.ai/auth` (Console). Uma key Zen não serve.
-2. Confirmar a base URL atual na doc oficial do Go. As fontes divergem entre `https://opencode.ai/zen/go/v1` e `https://opencode.ai/inference/go/openai/v1`. Testar com `curl <base>/models -H "Authorization: Bearer $KEY"`.
-3. Registar, para cada modelo, qual endpoint usa (`/chat/completions`, `/messages` ou `/responses`). Isto define o prefixo LiteLLM (`openai/…` ou `anthropic/…`). Confirmar também se existe o provider nativo `opencode_go/` no LiteLLM.
+1. Create the OpenCode Go subscription and generate the API key at `opencode.ai/auth` (Console). A Zen key will not do.
+2. Confirm the current base URL in Go's official docs. Sources disagree between `https://opencode.ai/zen/go/v1` and `https://opencode.ai/inference/go/openai/v1`. Test with `curl <base>/models -H "Authorization: Bearer $KEY"`.
+3. Record, for each model, which endpoint it uses (`/chat/completions`, `/messages` or `/responses`). This defines the LiteLLM prefix (`openai/…` or `anthropic/…`). Also confirm whether the native `opencode_go/` provider exists in LiteLLM.
 4. `python -m venv .venv` e `pip install -r requirements.txt`.
-5. Escrever o `config.yaml` com 1–2 modelos e aliases estáveis (`planner`, `executor`, `fast`). Os clientes só conhecem os aliases, nunca o nome real do modelo. Isto prepara a Fase 2.
-6. Definir `LITELLM_MASTER_KEY`. As *virtual keys* por cliente exigem Postgres, por isso o MVP usa só a master key. As virtual keys ficam para depois do MVP.
-7. Escrever o `claude-gw.ps1`:
+5. Write `config.yaml` with 1–2 models and stable aliases (`planner`, `executor`, `fast`). Clients only know the aliases, never the real model name. This prepares Phase 2.
+6. Define `LITELLM_MASTER_KEY`. Per-client *virtual keys* require Postgres, so the MVP uses only the master key. Virtual keys come after the MVP.
+7. Write `claude-gw.ps1`:
    - `ANTHROPIC_BASE_URL=http://localhost:4000`
    - `ANTHROPIC_AUTH_TOKEN=<master key>`
-   - `ANTHROPIC_MODEL=planner` e `ANTHROPIC_DEFAULT_OPUS_MODEL=planner`
+   - `ANTHROPIC_MODEL=planner` and `ANTHROPIC_DEFAULT_OPUS_MODEL=planner`
    - `ANTHROPIC_DEFAULT_SONNET_MODEL=executor`
-   - `ANTHROPIC_DEFAULT_HAIKU_MODEL=fast` (`ANTHROPIC_SMALL_FAST_MODEL` está obsoleta)
+   - `ANTHROPIC_DEFAULT_HAIKU_MODEL=fast` (`ANTHROPIC_SMALL_FAST_MODEL` is deprecated)
    - `CLAUDE_CODE_SUBAGENT_MODEL=executor`
    - `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` e `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`
-8. Smoke test: chamada OpenAI, chamada Anthropic e uma sessão curta do Claude Code com tool calls (ler um ficheiro e editá-lo).
-9. Exposição na LAN (opcional): fazer bind em `0.0.0.0` só se for preciso usar o proxy noutra máquina. Nesse caso, exigir virtual keys e abrir a firewall só para a rede local. Nunca expor à internet.
+8. Smoke test: an OpenAI call, an Anthropic call and a short Claude Code session with tool calls (read a file and edit it).
+9. LAN exposure (optional): bind to `0.0.0.0` only if the proxy must be used from another machine. In that case, require virtual keys and open the firewall only to the local network. Never expose to the internet.
 
-### 1.2.1 Paralelização da Fase 1
+### 1.2.1 Parallelising Phase 1
 
-| Lote | Subagents em paralelo | Modelo | Depende de |
+| Batch | Parallel subagents | Model | Depends on |
 |---|---|---|---|
-| A — pesquisa | (a) base URL atual + endpoint por modelo do Go, na doc oficial · (b) provider `opencode_go/` no LiteLLM + tradução `/v1/messages`, na doc do LiteLLM · (c) variáveis `ANTHROPIC_*` do Claude Code para gateways | haiku | — |
+| A — research | (a) current base URL + Go endpoint per model, in the official docs · (b) `opencode_go/` provider in LiteLLM + `/v1/messages` translation, in the LiteLLM docs · (c) Claude Code `ANTHROPIC_*` variables for gateways | haiku | — |
 | B — scaffolding | (a) `.gitignore`, `.env.example`, `requirements.txt` · (b) `scripts/start.ps1` + `scripts/claude-gw.ps1` · (c) `scripts/smoke-test.ps1` · (d) `examples/agent_openai.py` | haiku (a), sonnet (b–d) | A |
 | C — config | `config.yaml` + `README.md` | sonnet | A, B |
-| D — validação | smoke test + sessão do Claude Code | principal | utilizador com key, C |
+| D — validation | smoke test + Claude Code session | main agent | user with key, C |
 
-O passo 1 (subscrição e key) é do utilizador e pode correr em paralelo com o lote A.
+Step 1 (subscription and key) is the user's and can run in parallel with batch A.
 
-### 1.3 Critérios de "feito"
+### 1.3 "Done" criteria
 
-- O `claude` arranca via `claude-gw.ps1` e completa uma tarefa com edição de ficheiros.
-- O `examples/agent_openai.py` responde através de `http://localhost:4000/v1`.
-- Nenhuma key aparece no código; só no `.env`.
+- `claude` starts via `claude-gw.ps1` and completes a task with file editing.
+- `examples/agent_openai.py` answers through `http://localhost:4000/v1`.
+- No key appears in code; only in `.env`.
 
-### 1.4 Riscos
+### 1.4 Risks
 
-- Tool calling dos modelos abertos inferior ao do Claude. Mitigar escolhendo o modelo com melhor score agêntico (ver 2.1).
-- Limites de uso da subscrição Go. Ativar `max_parallel_requests` e um rate limit por key no LiteLLM.
-- Tradução Anthropic↔OpenAI: thinking blocks, cache e imagens podem falhar. Testar cada um.
+- Tool calling of open models weaker than Claude's. Mitigate by picking the model with the best agentic score (see 2.1).
+- Go subscription usage limits. Enable `max_parallel_requests` and a per-key rate limit in LiteLLM.
+- Anthropic↔OpenAI translation: thinking blocks, cache and images may fail. Test each one.
 
 ---
 
-## Fase 2 — Escolha automática de modelo
+## Phase 2 — Automatic model selection
 
-**Objetivo:** cada pedido vai para o modelo certo (planear/orquestrar ou executar) sem o cliente escolher.
+**Goal:** each request goes to the right model (planning/orchestrating or executing) without the client choosing.
 
-### 2.1 Pesquisa: melhor modelo para planear e para executar
+### 2.1 Research: best model for planning and for executing
 
-**Método (repetir a cada ~2 meses, porque os modelos do Go mudam):**
+**Method (repeat every ~2 months, because Go's models change):**
 
-1. **Inventário:** listar os modelos disponíveis no Go (`/models`), com contexto máximo, endpoint e custo relativo em quota.
-2. **Benchmarks públicos**, por papel:
+1. **Inventory:** list the models available on Go (`/models`), with maximum context, endpoint and relative quota cost.
+2. **Public benchmarks**, by role:
 
-   | Papel | O que medir | Fontes |
+   | Role | What to measure | Sources |
    |---|---|---|
-   | Planear/orquestrar | raciocínio longo, decomposição, uso de tools multi-step | SWE-bench Verified/Pro, Terminal-Bench, τ²-bench, Aider Polyglot (modo architect), Artificial Analysis Intelligence Index |
-   | Executar | edição de código correta, rapidez, custo, tool calls válidos | Aider Polyglot (edit format %), LiveCodeBench, BFCL (function calling), Artificial Analysis (tokens/s, preço) |
+   | Plan/orchestrate | long reasoning, decomposition, multi-step tool use | SWE-bench Verified/Pro, Terminal-Bench, τ²-bench, Aider Polyglot (architect mode), Artificial Analysis Intelligence Index |
+   | Execute | correct code editing, speed, cost, valid tool calls | Aider Polyglot (edit format %), LiveCodeBench, BFCL (function calling), Artificial Analysis (tokens/s, price) |
 
-   Outras fontes: OpenRouter rankings (uso real em coding agents), LMArena WebDev e a página de modelos do OpenCode.
-3. **Eval próprio, que é o critério decisivo.** Criar `evals/` com 10–20 tarefas reais dos teus projetos, por exemplo:
-   - planeamento: "desenha um plano para a feature X" (avaliado por rubrica);
-   - execução: "aplica este diff", "corrige este teste" (avaliado por testes a passar).
+   Other sources: OpenRouter rankings (real use in coding agents), LMArena WebDev and the OpenCode models page.
+3. **Your own eval, the decisive criterion.** Create `evals/` with 10–20 real tasks from your projects, for example:
+   - planning: "draw up a plan for feature X" (graded by rubric);
+   - execution: "apply this diff", "fix this test" (graded by passing tests).
 
-   Correr cada modelo através do proxy (aliases temporários) e medir a taxa de sucesso, tool calls inválidos, latência p50/p95 e tokens gastos. Ferramenta sugerida: `promptfoo`, ou um script Python simples com logs do LiteLLM.
-4. **Decisão:** registar num `MODELS.md` uma tabela com o vencedor por papel, um fallback e a data da avaliação.
+   Run each model through the proxy (temporary aliases) and measure success rate, invalid tool calls, p50/p95 latency and tokens spent. Suggested tool: `promptfoo`, or a simple Python script using LiteLLM logs.
+4. **Decision:** record in `MODELS.md` a table with the winner per role, a fallback and the evaluation date.
 
 ### 2.2 Routing
 
-Fazer uma progressão por camadas, da mais simples para a mais inteligente:
+Build a layered progression, from simplest to smartest:
 
-1. **Estático por alias.** O cliente pede `planner` ou `executor`. Isto já funciona depois da Fase 1.
-2. **Regras.** Um hook `async_pre_call_hook` do LiteLLM (`router_hook.py`) escolhe o modelo por heurística: tamanho do contexto, presença de tools, palavras como "plan"/"design" vs "edit"/"fix", e se o pedido vem do subagente do Claude Code.
-3. **Classificador com o Jev (TypeSafe AI).** Ver 2.3.
-4. **Fallbacks.** Usar `fallbacks` e `context_window_fallbacks` do LiteLLM. Se um modelo falhar ou estourar o contexto, o pedido passa para o seguinte.
+1. **Static by alias.** The client asks for `planner` or `executor`. This already works after Phase 1.
+2. **Rules.** A LiteLLM `async_pre_call_hook` (`router_hook.py`) picks the model by heuristic: context size, presence of tools, words like "plan"/"design" vs "edit"/"fix", and whether the request comes from Claude Code's subagent.
+3. **Classifier with Jev (TypeSafe AI).** See 2.3.
+4. **Fallbacks.** Use LiteLLM's `fallbacks` and `context_window_fallbacks`. If a model fails or overflows the context, the request moves to the next one.
 
-### 2.3 Integração do Jev (TypeSafe AI)
+### 2.3 Integrating Jev (TypeSafe AI)
 
-**O que é:** um "decision model" (System One). Não gera texto. Recebe um estado (texto/JSON) mais perguntas tipadas e devolve valores estruturados com probabilidades. É barato e tem latência baixa, por isso serve bem como **router**, não como modelo de resposta.
+**What it is:** a "decision model" (System One). It generates no text. It receives a state (text/JSON) plus typed questions and returns structured values with probabilities. It is cheap and low-latency, so it works well as a **router**, not as a response model.
 
-**Acesso:** early access em `console.typesafe.ai`. Endpoint `POST https://api.typesafe.ai/v1/systemone`, modelo `jev-latest`, SDKs em pip e npm. Também está listado no Cloudflare Workers AI e no Vercel AI Gateway.
+**Access:** early access at `console.typesafe.ai`. Endpoint `POST https://api.typesafe.ai/v1/systemone`, model `jev-latest`, SDKs on pip and npm. Also listed on Cloudflare Workers AI and the Vercel AI Gateway.
 
-**Uso planeado:**
+**Planned use:**
 
-1. Dentro do `router_hook.py`, enviar ao Jev um resumo do pedido: última mensagem do user, nº de tools, tamanho do contexto e system prompt truncado.
-2. Fazer perguntas tipadas, por exemplo:
+1. Inside `router_hook.py`, send Jev a summary of the request: last user message, number of tools, context size and truncated system prompt.
+2. Ask typed questions, for example:
    - `task_type: enum[plan, orchestrate, execute, trivial]`
    - `complexity: enum[low, medium, high]`
    - `needs_long_context: bool`
-3. Mapear para um alias. Por exemplo: `plan|orchestrate` ou `high` vai para `planner`; `execute` vai para `executor`; `trivial` vai para `fast`.
-4. Se a confiança for menor que um limiar (p.ex. 0.7), ou se o Jev falhar ou passar de 300 ms, usar as regras da camada 2. O Jev nunca bloqueia um pedido.
-5. Opcional: usar o Jev como **verificador** de outputs do executor (p.ex. "o diff resolve o pedido? bool") para decidir um retry com o `planner`.
+3. Map to an alias. For example: `plan|orchestrate` or `high` goes to `planner`; `execute` goes to `executor`; `trivial` goes to `fast`.
+4. If confidence is below a threshold (e.g. 0.7), or if Jev fails or exceeds 300 ms, use the layer-2 rules. Jev never blocks a request.
+5. Optional: use Jev as a **checker** of executor outputs (e.g. "does the diff satisfy the request? bool") to decide on a retry with `planner`.
 
-**A validar antes de integrar:**
-- Formato exato do request/response e os preços na doc oficial (as fontes divergem em detalhes).
-- Latência real a partir de Portugal.
-- Privacidade: o Jev recebe excertos de código. Mandar só resumos, e nunca secrets nem `.env`.
-- Maturidade: o produto é recente (lançado em set/2026) e não tem certificações de compliance. Usar só em projetos pessoais.
+**To validate before integrating:**
+- Exact request/response format and prices in the official docs (sources disagree on details).
+- Real latency from Portugal.
+- Privacy: Jev receives code excerpts. Send only summaries, and never secrets or `.env`.
+- Maturity: the product is recent (launched Sep/2026) and has no compliance certifications. Use only in personal projects.
 
-**Medir:** comparar o routing com Jev, só regras e só estático no eval da 2.1 (sucesso, custo, latência).
+**Measure:** compare Jev routing, rules-only and static-only in the 2.1 eval (success, cost, latency).
 
-### 2.3.1 Paralelização da Fase 2
+### 2.3.1 Parallelising Phase 2
 
-| Lote | Subagents em paralelo | Modelo | Depende de |
+| Batch | Parallel subagents | Model | Depends on |
 |---|---|---|---|
-| E — pesquisa | (a) benchmarks para planear/orquestrar · (b) benchmarks para executar · (c) doc oficial do Jev (API, preços, latência, privacidade) · (d) inventário dos modelos Go | haiku (d), sonnet (a–c) | Fase 1 |
-| F — eval | (a) escrever as tarefas de `evals/` · (b) script runner + métricas | sonnet | E |
-| G — correr eval | 1 subagent por modelo candidato, todos através do proxy | haiku | F |
-| H — routing | (a) `router_hook.py` com regras · (b) cliente do Jev + fallback | sonnet | E(c), G |
-| I — decisão | juntar resultados, escrever `MODELS.md`, escolher o routing | principal | G, H |
+| E — research | (a) benchmarks for planning/orchestrating · (b) benchmarks for executing · (c) Jev official docs (API, prices, latency, privacy) · (d) Go model inventory | haiku (d), sonnet (a–c) | Phase 1 |
+| F — eval | (a) write the `evals/` tasks · (b) runner script + metrics | sonnet | E |
+| G — run eval | 1 subagent per candidate model, all through the proxy | haiku | F |
+| H — routing | (a) `router_hook.py` with rules · (b) Jev client + fallback | sonnet | E(c), G |
+| I — decision | join results, write `MODELS.md`, choose the routing | main agent | G, H |
 
-O lote G respeita os limites da subscrição Go: limitar a concorrência para não esgotar a quota.
+Batch G respects the Go subscription limits: cap concurrency so as not to exhaust the quota.
 
-### 2.4 Critérios de "feito"
+### 2.4 "Done" criteria
 
-- O Claude Code com `ANTHROPIC_MODEL=auto` funciona, e os logs mostram o modelo escolhido por pedido.
-- O routing automático tem uma taxa de sucesso no eval igual ou melhor que o alias fixo, com menos quota gasta.
-- O fallback funciona com o Jev desligado.
+- Claude Code with `ANTHROPIC_MODEL=auto` works, and the logs show the chosen model per request.
+- Automatic routing has an eval success rate equal or better than the fixed alias, with less quota spent.
+- The fallback works with Jev off.
 
 ---
 
-## Próximo passo
+## Next step
 
-Executar a Fase 1, passos 1–3 (key, base URL e endpoints por modelo). Tudo o resto depende disto.
+Run Phase 1, steps 1–3 (key, base URL and endpoints per model). Everything else depends on this.

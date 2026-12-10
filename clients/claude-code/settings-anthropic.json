@@ -1,14 +1,14 @@
 {
-  "_COMO_USAR": [
-    "Usar a subscricao Anthropic numa sessao pontual (sem mexer no settings global):",
+  "_HOW_TO_USE": [
+    "Use the Anthropic subscription in a one-off session (without touching the global settings):",
     "  claude --settings <repo>\\clients\\claude-code\\settings-anthropic.json",
-    "O settings global (~/.claude/settings.json) continua a apontar para o proxy.",
-    "Este ficheiro tem de ser JSON estrito: comentarios // ou /* */ fazem o Claude Code",
-    "falhar o carregamento dos settings. Por isso as notas vao em chaves _.",
-    "Testado e a funcionar em 2026-12-09."
+    "The global settings (~/.claude/settings.json) still point at the proxy.",
+    "This file must be strict JSON: // or /* */ comments make Claude Code",
+    "fail to load the settings. Notes therefore live in _ keys.",
+    "Tested and working on 2026-12-09."
   ],
   "env": {
-    "_PORQUE_VAZIOS": "Esvaziar as variaveis impede o Claude Code de as enviar, e o modelo passa a ser escolhido pelo CLI.",
+    "_WHY_EMPTY": "Emptying the variables stops Claude Code from sending them, and the model is then chosen by the CLI.",
     "ANTHROPIC_BASE_URL": "https://api.anthropic.com",
     "ANTHROPIC_AUTH_TOKEN": "",
     "ANTHROPIC_API_KEY": "",

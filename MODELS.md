@@ -1,105 +1,105 @@
-# Política de modelos — OpenCode Go
+# Model policy — OpenCode Go
 
-Revisão: **2026-12-09**. Rever de 2 em 2 meses ou quando o Go mudar a lista de modelos.
+Review: **2026-12-09**. Review every 2 months or when Go changes its model list.
 
-## Como o Go conta o uso
+## How Go counts usage
 
-- A quota é **em dólares**, não em pedidos: cada pedido custa (tokens × preço por 1M do modelo). A resposta traz o custo em `opencode.allowance`, e `GET https://opencode.ai/inference/go/v1/usage` mostra a percentagem gasta.
-- Limites: janela de 5 h = 20% do mês; semana = 50% (recomeça segunda 00:00 UTC); mês = 100%. Todos os modelos partilham a mesma quota.
-- Desconto de cache: a doc só o publica para modelos de decisão. Para modelos de chat não está confirmado.
+- The quota is **in dollars**, not in requests: each request costs (tokens × per-1M price). The response carries the cost in `opencode.allowance`, and `GET https://opencode.ai/inference/go/v1/usage` shows the percentage spent.
+- Limits: 5 h window = 20% of the month; week = 50% (restarts Monday 00:00 UTC); month = 100%. All models share the same quota.
+- Cache discount: the docs only publish it for decision models. For chat models it is unconfirmed.
 
-**Consequência:** o que gasta quota é **preço por token × tokens gerados**. Um modelo forte mas verboso pode sair mais caro por tarefa do que um modelo caro mas conciso.
+**Consequence:** what spends quota is **price per token × tokens generated**. A strong but verbose model can cost more per task than an expensive but concise one.
 
-## Níveis (aliases do proxy)
+## Tiers (proxy aliases)
 
-| Alias | Alias Claude Code | Modelo Go | Para quê | Custo/tarefa AA |
+| Alias | Claude Code alias | Go model | Purpose | AA cost/task |
 |---|---|---|---|---|
-| `planner` | `claude-opus-5-5` | `kimi-k3.1-pro` | planear, orquestrar, rever planos, bugs difíceis | $3.68 |
-| `executor` | `claude-sonnet-5-5` | `minimax-m4` | editar código, corrigir testes, tool calls | $1.74 |
-| `fast` | `claude-haiku-5-5` | `deepseek-v4.1-flash` | subagents, pesquisa no código, tarefas simples | $0.60 |
-| `trivial` | — | `gpt-6-luna` | títulos, resumos, classificar, commit messages | $0.15 |
+| `planner` | `claude-opus-5-5` | `kimi-k3.1-pro` | planning, orchestrating, reviewing plans, hard bugs | $3.68 |
+| `executor` | `claude-sonnet-5-5` | `minimax-m4` | editing code, fixing tests, tool calls | $1.74 |
+| `fast` | `claude-haiku-5-5` | `deepseek-v4.1-flash` | subagents, codebase search, simple tasks | $0.60 |
+| `trivial` | — | `gpt-6-luna` | titles, summaries, classification, commit messages | $0.15 |
 
-Fallbacks (se o principal falhar): `planner`→`glm-5.4`, `executor`→`step-5`, `fast`→`minimax-m3.1-flash`.
+Fallbacks (if the primary fails): `planner`→`glm-5.4`, `executor`→`step-5`, `fast`→`minimax-m3.1-flash`.
 
-### Provider extra: Meta Model API
+### Extra provider: Meta Model API
 
-| Alias | Modelo | Provider | Notas |
+| Alias | Model | Provider | Notes |
 |---|---|---|---|
-| `muse-ember` | `muse-ember-1.1` | Meta Model API (`https://api.meta.ai/v1`) | **Grátis até 2026-12-15 23:59 PT**; depois $0.07 / $0.35 por 1M. 150 RPM e 3M TPM por equipa. Contexto 1M, tool calling. |
+| `muse-ember` | `muse-ember-1.1` | Meta Model API (`https://api.meta.ai/v1`) | **Free until 2026-12-15 23:59 PT**; then $0.07 / $0.35 per 1M. 150 RPM and 3M TPM per team. 1M context, tool calling. |
 
-- Não gasta quota do Go. Precisa de `META_MODEL_API_KEY` no `.env` (dev.meta.ai → API keys).
-- Fora dos fallbacks dos níveis de propósito: é temporário e não foi testado com as tarefas da Fase 2.
-- Alternativa: OpenRouter `meta/muse-ember-1.1:free` (20 pedidos/min, 50/dia sem créditos).
-- Depois de 2026-12-15: decidir se fica (é barato) ou sai do `config.yaml`.
+- Spends no Go quota. Needs `META_MODEL_API_KEY` in `.env` (dev.meta.ai → API keys).
+- Outside the purpose-tier fallbacks: it is temporary and was not tested with the Phase 2 tasks.
+- Alternative: OpenRouter `meta/muse-ember-1.1:free` (20 requests/min, 50/day without credits).
+- After 2026-12-15: decide whether it stays (it is cheap) or leaves `config.yaml`.
 
-### Porquê estes
+### Why these
 
-| Modelo | AA Index | Terminal-Bench 4.1 | Tokens/tarefa | $ in/out por 1M |
+| Model | AA Index | Terminal-Bench 4.1 | Tokens/task | $ in/out per 1M |
 |---|---|---|---|---|
 | kimi-k3.1-pro | 47 | 68.2% | 72k | 2 / 10 |
 | minimax-m4 | 47 | 56.1% | 149k | 0.80 / 3.10 |
-| glm-5.4 | 42 | 46.5% | 79k | n/d ($5.08/tarefa) |
-| step-5 | 40 | 44.4% | 53k | n/d ($1.48/tarefa) |
-| deepseek-v4.1-flash | 32 | 28–38% | n/d | 0.30 / 1.20 |
+| glm-5.4 | 42 | 46.5% | 79k | n/a ($5.08/task) |
+| step-5 | 40 | 44.4% | 53k | n/a ($1.48/task) |
+| deepseek-v4.1-flash | 32 | 28–38% | n/a | 0.30 / 1.20 |
 | gpt-6-luna | 28 | 12.6–15.2% | 75k | 0.10 / 0.50 |
 
-- **Kimi vs GLM:** o Kimi K3 original (o que estava antes no `planner`) é fraco e está descontinuado (AA 17, TB 23%), e o GLM-5.4 era melhor do que ele. Mas o **Kimi K3.1 Pro** supera o GLM-5.4 no índice (47 vs 42), no Terminal-Bench (68% vs 46%) e no AutomationBench (73 vs 69), e gasta menos por tarefa ($3.68 vs $5.08).
-- **qwen3.8-max** (antigo `executor`): sem dados no AA, e um único Terminal-Bench de 27%. Substituído.
-- **claude-haiku-5-5** (antigo `fast`): muito verboso (226k tokens/tarefa) e fraco em tarefas agênticas. Substituído.
+- **Kimi vs GLM:** the original Kimi K3 (the former `planner`) is weak and discontinued (AA 17, TB 23%), and GLM-5.4 was better than it. But **Kimi K3.1 Pro** beats GLM-5.4 on the index (47 vs 42), on Terminal-Bench (68% vs 46%) and on AutomationBench (73 vs 69), and spends less per task ($3.68 vs $5.08).
+- **qwen3.8-max** (former `executor`): no AA data, and a single Terminal-Bench result of 27%. Replaced.
+- **claude-haiku-5-5** (former `fast`): very verbose (226k tokens/task) and weak at agentic tasks. Replaced.
 
-## Regras para poupar quota
+## Rules for saving quota
 
-1. **Por defeito usa `executor`.** O `planner` é só para planear ou quando o `executor` falha duas vezes.
-2. **Subagents e tarefas de fundo usam sempre `fast` ou `trivial`.** Nunca `planner`.
-3. **Cliente:** o OpenCode CLI é o mais leve (cerca de 24 mil caracteres de system prompt e tools, contra 78 mil no Claude Code). O Claude Code via proxy é o mais pesado: usa-o só quando precisares dele.
-4. **Copilot BYOK:** as sugestões inline, o next-edit e a pesquisa semântica correm no Copilot e não gastam quota do Go. Deixa `chat.utilityModel` e `chat.utilitySmallModel` vazios, para os títulos e commits ficarem no Copilot.
-5. **Sessões curtas.** Compacta o contexto cedo, porque cada passo reenvia o contexto inteiro.
-6. **Não usar** (custo alto para o que dão): `gemini-4-argon` ($7.06/tarefa), `grok-4.7` ($7.77), `kimi-k3` (descontinuado), `deepseek-v4-pro` (AA 23), `claude-haiku-5-5`, `mimo-v2.6-flash` (59 min/tarefa), `minimax-m3` (devolve `<think>` como texto).
-7. **Allowlist:** o proxy só serve os modelos que estão no `config.yaml`. Um modelo que não esteja lá não pode ser usado através dele.
+1. **Use `executor` by default.** `planner` is only for planning or when `executor` fails twice.
+2. **Subagents and background tasks always use `fast` or `trivial`.** Never `planner`.
+3. **Client:** the OpenCode CLI is the lightest (about 24 thousand characters of system prompt and tools, against 78 thousand in Claude Code). Claude Code via the proxy is the heaviest: use it only when you need it.
+4. **Copilot BYOK:** inline suggestions, next-edit and semantic search run on Copilot and spend no Go quota. Leave `chat.utilityModel` and `chat.utilitySmallModel` empty, so titles and commits stay on Copilot.
+5. **Short sessions.** Compact the context early, because each step resends the whole context.
+6. **Do not use** (high cost for what they give): `gemini-4-argon` ($7.06/task), `grok-4.7` ($7.77), `kimi-k3` (discontinued), `deepseek-v4-pro` (AA 23), `claude-haiku-5-5`, `mimo-v2.6-flash` (59 min/task), `minimax-m3` (returns `<think>` as text).
+7. **Allowlist:** the proxy only serves the models in `config.yaml`. A model not listed there cannot be used through it.
 
-## Aplicar a política por cliente
+## Applying the policy per client
 
-- **Proxy (agentes próprios, Copilot, Claude Code):** já aplicada no `config.yaml`. Reinicia o proxy depois de mudar.
-- **Claude Code:** `claude --settings <repo>\clients\claude-code\settings-opencode.json`. O modelo por defeito é `claude-sonnet-5-5` (= `executor`) e os subagents usam `claude-haiku-5-5` (= `fast`).
-- **OpenCode CLI:** copia `clients\opencode\opencode.json` para a raiz do projeto, ou para `~/.config/opencode/opencode.json` se a quiseres global. O `model` e o `small_model` aplicam os níveis, e o agente `plan` usa o `planner`. Confirma o prefixo `opencode-go/` com `opencode models` (pode ser outro).
-- **Copilot (VS Code):** Custom Endpoint `http://127.0.0.1:4000/v1` com os modelos `executor`, `fast` e `planner`. Escolhe o `executor` no chat e deixa os utility models vazios.
+- **Proxy (your own agents, Copilot, Claude Code):** already applied in `config.yaml`. Restart the proxy after changing.
+- **Claude Code:** `claude --settings <repo>\clients\claude-code\settings-opencode.json`. The default model is `claude-sonnet-5-5` (= `executor`) and subagents use `claude-haiku-5-5` (= `fast`).
+- **OpenCode CLI:** copy `clients\opencode\opencode.json` to the project root, or to `~/.config/opencode/opencode.json` if you want it global. `model` and `small_model` apply the tiers, and the `plan` agent uses `planner`. Confirm the `opencode-go/` prefix with `opencode models` (it may differ).
+- **Copilot (VS Code):** Custom Endpoint `http://127.0.0.1:4000/v1` with the `executor`, `fast` and `planner` models. Pick `executor` in chat and leave the utility models empty.
 
-## Incertezas
+## Uncertainties
 
-- Não há dados de Aider, SWE-bench Verified, LiveCodeBench nem BFCL para estes modelos. Os rankings vêm do Artificial Analysis e do Terminal-Bench.
-- No AA, `deepseek-v4.1-flash` aparece como "V4.1 Flash 1017". Pode não ser exatamente a mesma versão do Go.
-- O Go pode pesar os modelos de forma diferente da lista de preços do AA. Confirmar na Console Go.
-- Validar com tarefas tuas (eval da Fase 2 no `docs/history/PLAN.md`) antes de fixar.
+- There is no Aider, SWE-bench Verified, LiveCodeBench or BFCL data for these models. The rankings come from Artificial Analysis and Terminal-Bench.
+- In AA, `deepseek-v4.1-flash` appears as "V4.1 Flash 1017". It may not be exactly the same version as Go's.
+- Go may weight models differently from AA's price list. Confirm in the Go Console.
+- Validate with your own tasks (Phase 2 eval in `docs/history/PLAN.md`) before locking in.
 
-## Fontes
+## Sources
 
-- Artificial Analysis: https://artificialanalysis.ai/leaderboards/models e as páginas `/models/kimi-k3-1-pro`, `/glm-5-4`, `/minimax-m4`, `/qwen4-max`, `/gemini-4-argon`, `/claude-haiku-5-5`, `/step-5`, `/kimi-k3`, `/deepseek-v4-pro`
+- Artificial Analysis: https://artificialanalysis.ai/leaderboards/models and the `/models/kimi-k3-1-pro`, `/glm-5-4`, `/minimax-m4`, `/qwen4-max`, `/gemini-4-argon`, `/claude-haiku-5-5`, `/step-5`, `/kimi-k3`, `/deepseek-v4-pro` pages
 - Terminal-Bench: https://benchlm.ai/benchmarks/terminal-bench
-- OpenCode Go: https://opencode.ai/docs/en/go/ e https://opencode.ai/docs/console/go/
-- Tokens por cliente: https://dev.to/larsderidder/five-clis-walk-into-a-context-window-1c5a e https://code.visualstudio.com/blogs/2026/06/17/improving-token-efficiency-in-github-copilot
+- OpenCode Go: https://opencode.ai/docs/en/go/ and https://opencode.ai/docs/console/go/
+- Tokens per client: https://dev.to/larsderidder/five-clis-walk-into-a-context-window-1c5a and https://code.visualstudio.com/blogs/2026/06/17/improving-token-efficiency-in-github-copilot
 - Copilot BYOK: https://code.visualstudio.com/docs/agent-customization/model-providers
-- Meta Model API: https://dev.meta.ai/docs/pricing-rate-limits e https://dev.meta.ai/docs/muse-ember
+- Meta Model API: https://dev.meta.ai/docs/pricing-rate-limits and https://dev.meta.ai/docs/muse-ember
 
-## DeepSeek fora da hora de ponta (2026-12-10)
+## DeepSeek off-peak (2026-12-10)
 
-O Go cobra o DeepSeek V4.1 Flash a dobrar nos dias úteis, em UTC, das 01:00 às 04:00 e das 06:00 às 10:00. Fora dessas horas, o `executor` (e o `claude-sonnet-5-5`) passa a usar o DeepSeek primeiro, com Step 5 e MiniMax M4 como reserva. Na hora de ponta fica a ordem normal do perfil.
+Go charges double for DeepSeek V4.1 Flash on weekdays, UTC, from 01:00 to 04:00 and from 06:00 to 10:00. Outside those hours, `executor` (and `claude-sonnet-5-5`) switches to using DeepSeek first, with Step 5 and MiniMax M4 as backup. At peak hours the profile's normal order applies.
 
-- Configuração: bloco `offpeak` em `profiles.yaml`.
-- Lógica: `routing.py` (janela de ponta e escolha do grupo); o hook `opencode_session.py` troca `executor` por `executor@offpeak` em cada pedido, sem reiniciar o proxy.
-- O `build_config.py` gera os grupos `@offpeak` no `config.yaml` e o `routing.json` que o hook lê.
-- Ver o que está a ser usado agora e porquê: `.\scripts\switch.ps1 -Show`.
-- No log do proxy aparece `[routing] executor -> executor@offpeak` sempre que a troca acontece.
+- Configuration: `offpeak` block in `profiles.yaml`.
+- Logic: `routing.py` (peak window and group choice); the `opencode_session.py` hook swaps `executor` for `executor@offpeak` on each request, without restarting the proxy.
+- `build_config.py` generates the `@offpeak` groups in `config.yaml` and the `routing.json` the hook reads.
+- See what is in use now and why: `.\scripts\switch.ps1 -Show`.
+- The proxy log shows `[routing] executor -> executor@offpeak` whenever the swap happens.
 
-Também nesta data, a partir do relatório `docs/research/opencode-go-models/report.md` (validado contra o endpoint Go): executor `[step-5, minimax-m4]` (quota $60 contra $15) e `hy4-flash` no trivial (o mais barato do catálogo, $0.07/$0.281, quota $100).
+Also on this date, from the `docs/research/opencode-go-models/report.md` report (validated against the Go endpoint): executor `[step-5, minimax-m4]` ($60 quota against $15) and `hy4-flash` on trivial (the cheapest in the catalog, $0.07/$0.281, $100 quota).
 
-## Tools enviadas por cada cliente (2026-12-10)
+## Tools sent by each client (2026-12-10)
 
-O proxy regista no log quais as tools que o cliente (Claude Code, OpenCode, etc.) enviou para cada modelo. Serve para ver, em tempo real, o que cada cliente põe à disposição do modelo em cada pedido — tanto em `/v1/chat/completions` (formato OpenAI) como em `/v1/messages` (formato Anthropic), com os nomes já traduzidos para uma lista única.
+The proxy logs which tools the client (Claude Code, OpenCode, etc.) sent for each model. It shows, in real time, what each client puts at the model's disposal on each request — in both `/v1/chat/completions` (OpenAI format) and `/v1/messages` (Anthropic format), with names already translated to a single list.
 
-- A linha aparece no `logs/proxy.log` uma vez por sessão e modelo e só volta a aparecer quando o conjunto de tools muda; repetir o mesmo pedido não gera ruído.
-- Formato: `[tools] executor (3): Read, Edit, Bash`. Com zero tools é `[tools] executor (0): sem tools`.
-- O modelo é o alias como o cliente o pediu; quando há troca fora da hora de ponta aparece a seguir: `[tools] executor -> executor@offpeak (3): ...`.
-- Com mais de 40 tools a lista é cortada e a linha acaba em `..., (+N more)`, com o total entre parêntesis a contar todas.
-- Lógica: `tools_log.py` (extrai e formata os nomes, sem LiteLLM); o hook `opencode_session.py` só imprime a linha quando o conjunto muda.
-- Ver as últimas linhas: `Select-String -Path .\logs\proxy.log -Pattern '\[tools\]' | Select-Object -Last 20`
-- Ver em direto: `Get-Content .\logs\proxy.log -Wait | Select-String '\[tools\]'`
+- The line appears in `logs/proxy.log` once per session and model and only reappears when the tool set changes; repeating the same request adds no noise.
+- Format: `[tools] executor (3): Read, Edit, Bash`. With zero tools it is `[tools] executor (0): no tools`.
+- The model is the alias as the client requested it; when there is an off-peak swap it shows next: `[tools] executor -> executor@offpeak (3): ...`.
+- With more than 40 tools the list is truncated and the line ends in `..., (+N more)`, with the total in parentheses counting all of them.
+- Logic: `tools_log.py` (extracts and formats the names, no LiteLLM); the `opencode_session.py` hook only prints the line when the set changes.
+- See the latest lines: `Select-String -Path .\logs\proxy.log -Pattern '\[tools\]' | Select-Object -Last 20`
+- Watch live: `Get-Content .\logs\proxy.log -Wait | Select-String '\[tools\]'`
