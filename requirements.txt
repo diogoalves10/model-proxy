@@ -1,0 +1,2 @@
+litellm[proxy]==1.113.0
+openai==3.66.0

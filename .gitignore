@@ -1,0 +1,18 @@
+# Segredos: nunca no git
+.env
+.gateway-key
+clients/claude-code/settings-opencode.json
+
+# Gerados pelo scripts/build_config.py a partir do profiles.yaml
+config.yaml
+config.yaml.bak-*
+routing.json
+
+# Estado local
+.profile
+.claude/settings.local.json
+.venv/
+__pycache__/
+*.log
+logs/
+.DS_Store
