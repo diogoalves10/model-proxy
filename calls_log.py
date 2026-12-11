@@ -81,7 +81,7 @@ def build_record(
         "stream": payload.get("stream"),
         "call_id": payload.get("litellm_call_id"),
         "trace_id": payload.get("trace_id"),
-        "offpeak": isinstance(context.get("routed"), str) and context["routed"].endswith("@offpeak"),
+        "offpeak": any(isinstance(v, str) and v.endswith("@offpeak") for v in (context.get("routed"), model_group)),
         "fallback": bool(model_group and context.get("alias") and model_group != context["alias"]),
         "error_class": info.get("error_class") or (type(error).__name__ if error is not None else None),
         "error": short_error(info.get("error_message") or payload.get("error_str") or error),

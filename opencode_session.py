@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import OrderedDict
 from typing import Any
 
 from litellm.integrations.custom_logger import CustomLogger
@@ -28,6 +29,8 @@ SESSION_HEADERS = ("x-opencode-session", "x-session-id", "x-claude-code-session-
 # Where the pre-call hook stores the alias and session for the success/failure
 # hooks. LiteLLM carries `metadata` through to model_call_details.
 CONTEXT_KEY = "model_proxy_call"
+# Pre-call contexts kept in memory until the success/failure hook reads them.
+CONTEXT_LIMIT = 2000
 
 
 def _request_headers(data: dict[str, Any]) -> dict[str, str]:
@@ -103,28 +106,55 @@ class OpencodeSessionHook(CustomLogger):
         extra.setdefault("User-Agent", USER_AGENT)
         data["extra_headers"] = extra
         # Context for the call log (logs/calls.jsonl), read back in the
-        # success/failure hooks through the request metadata.
+        # success/failure hooks. LiteLLM does not carry custom metadata the
+        # same way on every route (/v1/messages uses `litellm_metadata`), so
+        # the context is also kept in memory, keyed by the request call id.
         try:
-            metadata = data.get("metadata")
-            if not isinstance(metadata, dict):
-                metadata = {}
-                data["metadata"] = metadata
-            metadata[CONTEXT_KEY] = {
+            context = {
                 "session": extra.get("x-opencode-session"),
                 "alias": requested_model,
                 "routed": data.get("model"),
             }
+            call_id = data.get("litellm_call_id")
+            if isinstance(call_id, str) and call_id:
+                self._remember(call_id, context)
+            for key in ("metadata", "litellm_metadata"):
+                if isinstance(data.get(key), dict):
+                    data[key][CONTEXT_KEY] = context
+            if not isinstance(data.get("metadata"), dict) and not isinstance(data.get("litellm_metadata"), dict):
+                data["metadata"] = {CONTEXT_KEY: context}
         except Exception:  # noqa: BLE001
             pass
         return data
+
+    def _remember(self, call_id: str, context: dict) -> None:
+        contexts = getattr(self, "_contexts", None)
+        if contexts is None:
+            contexts = self._contexts = OrderedDict()
+        contexts[call_id] = context
+        while len(contexts) > CONTEXT_LIMIT:
+            contexts.popitem(last=False)
+
+    def _context_for(self, kwargs: dict, payload: dict) -> dict:
+        """Context stored by the pre-call hook, by call id or from metadata."""
+        contexts = getattr(self, "_contexts", None) or {}
+        for call_id in (payload.get("litellm_call_id"), kwargs.get("litellm_call_id")):
+            if isinstance(call_id, str) and call_id in contexts:
+                return contexts.pop(call_id)
+        params = kwargs.get("litellm_params") or {}
+        for source in (params.get("metadata"), params.get("litellm_metadata"), kwargs.get("metadata"),
+                       kwargs.get("litellm_metadata")):
+            if isinstance(source, dict) and isinstance(source.get(CONTEXT_KEY), dict):
+                return source[CONTEXT_KEY]
+        return {}
 
     def _log_call(self, kwargs: dict, status: str, error: Any, start_time: Any, end_time: Any) -> None:
         """Writes one line to logs/calls.jsonl. Never raises."""
         try:
             payload = kwargs.get("standard_logging_object") or {}
-            params = kwargs.get("litellm_params") or {}
-            metadata = params.get("metadata") or kwargs.get("metadata") or {}
-            context = metadata.get(CONTEXT_KEY) or {}
+            if not isinstance(payload, dict):
+                payload = {}
+            context = self._context_for(kwargs, payload)
             record = build_record(payload, context, status, error, _epoch(start_time), _epoch(end_time))
             logger = getattr(self, "_call_logger", None) or CallLogger()
             self._call_logger = logger

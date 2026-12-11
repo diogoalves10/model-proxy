@@ -134,6 +134,31 @@ class HookTests(unittest.TestCase):
             self.assertEqual(line["alias"], "fast")
             self.assertEqual(line["start"], "2026-12-10T12:00:00.000+00:00")
 
+    def test_context_found_by_call_id_when_metadata_is_dropped(self) -> None:
+        import asyncio
+
+        import opencode_session
+
+        with tempfile.TemporaryDirectory() as tmp:
+            hook = opencode_session.OpencodeSessionHook()
+            hook._call_logger = CallLogger(Path(tmp) / "calls.jsonl")
+            data = {
+                "model": "planner",
+                "litellm_call_id": "call-xyz",
+                "litellm_metadata": {},
+                "proxy_server_request": {"headers": {"x-opencode-session": "ses_9"}},
+            }
+            asyncio.run(hook.async_pre_call_hook(None, None, data, "anthropic_messages"))
+            self.assertIn(opencode_session.CONTEXT_KEY, data["litellm_metadata"])
+            kwargs = {"standard_logging_object": {"litellm_call_id": "call-xyz", "model_group": "planner"}}
+            asyncio.run(hook.async_log_success_event(kwargs, None, None, None))
+            line = json.loads((Path(tmp) / "calls.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual((line["session"], line["alias"]), ("ses_9", "planner"))
+            self.assertEqual(hook._contexts, {})
+
+    def test_offpeak_from_model_group(self) -> None:
+        self.assertTrue(build_record({"model_group": "executor@offpeak"}, {}, "success")["offpeak"])
+
     def test_failure_hook_never_raises(self) -> None:
         import asyncio
 
