@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `hy4-flash` no longer forwards `reasoning_effort`: the upstream answered
+  400 on it. `drop_params` now strips the parameter for that model.
+
 ## [0.1.0] - 2026-12-10
 
 First public release: a local LiteLLM proxy (listening only on

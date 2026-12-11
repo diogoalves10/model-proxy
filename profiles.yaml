@@ -16,8 +16,9 @@ catalog:
   deepseek-v4.1-flash: { model: opencode_go/deepseek-v4.1-flash, api_key: os.environ/OPENCODE_API_KEY, allowed_openai_params: [reasoning_effort], rpm: 60 }
   minimax-m3.1-flash:  { model: opencode_go/minimax-m3.1-flash,  api_key: os.environ/OPENCODE_API_KEY, allowed_openai_params: [reasoning_effort], rpm: 60 }
   gpt-6-luna:          { model: opencode_go/gpt-6-luna,          api_key: os.environ/OPENCODE_API_KEY, allowed_openai_params: [reasoning_effort], rpm: 60 }
-  # Cheapest on Go ($0.07/$0.281 per 1M, $100/month quota): trivial tasks
-  hy4-flash:           { model: opencode_go/hy4-flash,           api_key: os.environ/OPENCODE_API_KEY, allowed_openai_params: [reasoning_effort], rpm: 60 }
+  # Cheapest on Go ($0.07/$0.281 per 1M, $100/month quota): trivial tasks.
+  # No reasoning_effort: the upstream returns 400 on it (drop_params strips it).
+  hy4-flash:           { model: opencode_go/hy4-flash,           api_key: os.environ/OPENCODE_API_KEY, rpm: 60 }
   # Meta Model API: Muse Ember 1.1 free until 2026-12-15 23:59 PT (then $0.07/$0.35 per 1M)
   muse-ember:          { model: openai/muse-ember-1.1, api_base: "https://api.meta.ai/v1", api_key: os.environ/META_MODEL_API_KEY, rpm: 120,
                          model_info: { supports_reasoning: true } }
