@@ -18,5 +18,5 @@ internet.
 - Never read or write `.env`, `.gateway-key`, `.profile`, `logs/`,
   `clients/claude-code/settings-opencode.json` or `~/.claude/settings.json`.
 - Never print or copy a secret. Examples use placeholders only.
-- Write the report to `harness/runs/<TASK>.md`: what changed, gates, what was
-  not verified.
+- Write the report to `harness/runs/<TASK>.md` (local worker harness, not
+  part of the public repo): what changed, gates, what was not verified.
