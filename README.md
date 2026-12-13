@@ -168,7 +168,7 @@ It also removes `ANTHROPIC_API_KEY` and `OPENCODE_API_KEY` from the process. An 
 - Anthropic does not officially support Claude Code with non-Claude models: tool calls, thinking and streaming may fail.
 - Custom alias names may fail Claude Code's model validation. If so, rename the aliases in `config.yaml` to Claude-like ids.
 - Per-client virtual keys require Postgres. The MVP uses only the master key.
-- OpenCode Go asks for its own user agent and a stable per-conversation `x-opencode-session` header. Not yet implemented (Phase 2 / hook).
+- OpenCode Go asks for its own user agent and a stable per-conversation `x-opencode-session` header: implemented in `opencode_session.py` (LiteLLM callback, wired in the generated `config.yaml`).
 - Go quota limits are shared (monthly; 5h window = 20%, weekly = 50%). The concurrency limit is not documented.
 - The proxy listens only on `127.0.0.1`. Never expose it to the internet.
 
