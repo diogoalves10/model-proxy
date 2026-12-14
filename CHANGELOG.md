@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- README, `MODELS.md` and the skill now match `profiles.yaml` and the scripts.
+
 ### Fixed
 
 - `hy4-flash` no longer forwards `reasoning_effort`: the upstream answered

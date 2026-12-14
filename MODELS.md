@@ -1,25 +1,32 @@
 # Model policy — OpenCode Go
 
-Review: **2026-12-09**. Review every 2 months or when Go changes its model list.
+Review: **2026-12-09**; tiers updated **2026-12-10**. Review every 2 months or when Go changes its model list.
 
 ## How Go counts usage
 
 - The quota is **in dollars**, not in requests: each request costs (tokens × per-1M price). The response carries the cost in `opencode.allowance`, and `GET https://opencode.ai/inference/go/v1/usage` shows the percentage spent.
-- Limits: 5 h window = 20% of the month; week = 50% (restarts Monday 00:00 UTC); month = 100%. All models share the same quota.
+- Limits: 5 h window = 20% of the month; week = 50% (restarts Monday 00:00 UTC); month = 100%. All models draw on one shared allowance, but each model has its own monthly dollar limit, so the same dollars take a different share. Published plan limits for the basic Go plan (2026-12-10, from `docs/research/opencode-go-models/report.md`): `kimi-k3.1-pro` $60, `step-5` $60 (promotional), `deepseek-v4.1-flash` $100, `hy4-flash` $100, `minimax-m3.1-flash` $20, `minimax-m4`, `glm-5.4` and `gpt-6-luna` $15.
 - Cache discount: the docs only publish it for decision models. For chat models it is unconfirmed.
 
 **Consequence:** what spends quota is **price per token × tokens generated**. A strong but verbose model can cost more per task than an expensive but concise one.
 
 ## Tiers (proxy aliases)
 
-| Alias | Claude Code alias | Go model | Purpose | AA cost/task |
-|---|---|---|---|---|
-| `planner` | `claude-opus-5-5` | `kimi-k3.1-pro` | planning, orchestrating, reviewing plans, hard bugs | $3.68 |
-| `executor` | `claude-sonnet-5-5` | `minimax-m4` | editing code, fixing tests, tool calls | $1.74 |
-| `fast` | `claude-haiku-5-5` | `deepseek-v4.1-flash` | subagents, codebase search, simple tasks | $0.60 |
-| `trivial` | — | `gpt-6-luna` | titles, summaries, classification, commit messages | $0.15 |
+The table below is the permanent policy (`go` profile in `profiles.yaml`); the second table is `ember-sub`. AA cost/task is what one Artificial Analysis Intelligence Index task costs at list prices, not the Go bill.
 
-Fallbacks (if the primary fails): `planner`→`glm-5.4`, `executor`→`step-5`, `fast`→`minimax-m3.1-flash`.
+| Alias | Claude Code alias | Go model (primary) | Fallbacks | Purpose | AA cost/task |
+|---|---|---|---|---|---|
+| `planner` | `claude-opus-5-5` | `kimi-k3.1-pro` | `glm-5.4` | planning, orchestrating, reviewing plans, hard bugs | $3.68 |
+| `executor` | `claude-sonnet-5-5` | `step-5` | `minimax-m4` | editing code, fixing tests, tool calls | $1.48 |
+| `fast` | `claude-haiku-5-5` | `deepseek-v4.1-flash` | `minimax-m3.1-flash` | subagents, codebase search, simple tasks | $0.60 (the Go token price is half the list price) |
+| `trivial` | — | `hy4-flash` | `gpt-6-luna` -> `deepseek-v4.1-flash` | titles, summaries, classification, commit messages | n/a |
+
+| Alias | `ember-sub` chain |
+|---|---|
+| `planner` | `kimi-k3.1-pro` -> `glm-5.4` |
+| `executor` | `step-5` -> `minimax-m4` |
+| `fast` | `muse-ember` -> `deepseek-v4.1-flash` -> `minimax-m3.1-flash` |
+| `trivial` | `muse-ember` -> `hy4-flash` -> `gpt-6-luna` |
 
 ### Extra provider: Meta Model API
 
@@ -28,9 +35,9 @@ Fallbacks (if the primary fails): `planner`→`glm-5.4`, `executor`→`step-5`, 
 | `muse-ember` | `muse-ember-1.1` | Meta Model API (`https://api.meta.ai/v1`) | **Free until 2026-12-15 23:59 PT**; then $0.07 / $0.35 per 1M. 150 RPM and 3M TPM per team. 1M context, tool calling. |
 
 - Spends no Go quota. Needs `META_MODEL_API_KEY` in `.env` (dev.meta.ai → API keys).
-- Outside the purpose-tier fallbacks: it is temporary and was not tested with the Phase 2 tasks.
+- Primary for `fast` and `trivial` in `ember-sub`, and for all four tiers in `ember`. Not used in `go`. Not tested with our own tasks.
 - Alternative: OpenRouter `meta/muse-ember-1.1:free` (20 requests/min, 50/day without credits).
-- After 2026-12-15: decide whether it stays (it is cheap) or leaves `config.yaml`.
+- After 2026-12-15 23:59 PT it is paid ($0.07 / $0.35 per 1M). Whether it stays is decided in `profiles.yaml` (`config.yaml` is generated): `auto` resolves to `ember-sub` until that date, then `go`, checked only when the config is generated at each start or switch. A proxy that keeps running after the date keeps using Ember at the paid price; a pinned profile (`ember`, `ember-sub`) never moves to `go` by itself.
 
 ### Why these
 
@@ -42,6 +49,8 @@ Fallbacks (if the primary fails): `planner`→`glm-5.4`, `executor`→`step-5`, 
 | step-5 | 40 | 44.4% | 53k | n/a ($1.48/task) |
 | deepseek-v4.1-flash | 32 | 28–38% | n/a | 0.30 / 1.20 |
 | gpt-6-luna | 28 | 12.6–15.2% | 75k | 0.10 / 0.50 |
+
+Where `docs/research/opencode-go-models/report.md` (2026-12-10) differs from this table or fills a gap: Go prices are `deepseek-v4.1-flash` 0.15 / 0.60 (the table has the AA list price), `step-5` 1.00 / 2.70, `glm-5.4` 1.40 / 4.40, `hy4-flash` 0.07 / 0.281; Terminal-Bench 4.1 for Kimi is 59.7% on the public leaderboard and 68.2% on the AA page; GLM-5.4 is 44.2% on the public leaderboard.
 
 - **Kimi vs GLM:** the original Kimi K3 (the former `planner`) is weak and discontinued (AA 17, TB 23%), and GLM-5.4 was better than it. But **Kimi K3.1 Pro** beats GLM-5.4 on the index (47 vs 42), on Terminal-Bench (68% vs 46%) and on AutomationBench (73 vs 69), and spends less per task ($3.68 vs $5.08).
 - **qwen3.8-max** (former `executor`): no AA data, and a single Terminal-Bench result of 27%. Replaced.
@@ -59,10 +68,10 @@ Fallbacks (if the primary fails): `planner`→`glm-5.4`, `executor`→`step-5`, 
 
 ## Applying the policy per client
 
-- **Proxy (your own agents, Copilot, Claude Code):** already applied in `config.yaml`. Restart the proxy after changing.
+- **Proxy (your own agents, Copilot, Claude Code):** change models in `profiles.yaml` and run `.\scripts\switch.ps1` (it regenerates `config.yaml` and restarts the proxy).
 - **Claude Code:** `claude --settings <repo>\clients\claude-code\settings-opencode.json`. The default model is `claude-sonnet-5-5` (= `executor`) and subagents use `claude-haiku-5-5` (= `fast`).
-- **OpenCode CLI:** copy `clients\opencode\opencode.json` to the project root, or to `~/.config/opencode/opencode.json` if you want it global. `model` and `small_model` apply the tiers, and the `plan` agent uses `planner`. Confirm the `opencode-go/` prefix with `opencode models` (it may differ).
-- **Copilot (VS Code):** Custom Endpoint `http://127.0.0.1:4000/v1` with the `executor`, `fast` and `planner` models. Pick `executor` in chat and leave the utility models empty.
+- **OpenCode CLI:** copy `clients\opencode\opencode.json` to the project root, or to `~/.config/opencode/opencode.json` if you want it global. That file goes direct to Go with fixed models (`minimax-m4`, `gpt-6-luna` for small, `kimi-k3.1-pro` for plan), so it does not follow the profile, fallbacks or off-peak swap. Confirm the `opencode-go/` prefix with `opencode models` (it may differ).
+- **Copilot (VS Code):** Custom Endpoint `http://127.0.0.1:4000/v1` with the `executor`, `fast`, `planner` and `trivial` models. Pick `executor` in chat and leave the utility models empty.
 
 ## Uncertainties
 

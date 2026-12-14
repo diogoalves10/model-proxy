@@ -2,8 +2,21 @@
 
 ## What it is
 
-Local LiteLLM proxy over the OpenCode Go subscription. Exposes `/v1/messages` (Anthropic format) for Claude Code and `/v1/chat/completions` (OpenAI format) for your own agents.
-Clients use the `planner`, `executor` and `fast` aliases. For Claude Code there are Anthropic-named aliases: `claude-opus-5-5` (= `planner` = kimi-k3), `claude-sonnet-5-5` (= `executor` = qwen3.8-max), `claude-haiku-5-5` (= `fast` = real Haiku 5.5). Map in `config.yaml`.
+Local LiteLLM proxy over the OpenCode Go subscription and Meta Muse Ember. Exposes `/v1/messages` (Anthropic format) for Claude Code and `/v1/chat/completions` (OpenAI format) for your own agents.
+Clients use the `planner`, `executor`, `fast` and `trivial` aliases. For Claude Code there are Anthropic-named aliases (`claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`); `trivial` has no Claude name. The chains below are from `profiles.yaml`, the source of truth (`config.yaml` is generated from it).
+
+| Alias | Claude Code name | Purpose | Chain in `go` | Chain in `ember-sub` |
+|---|---|---|---|---|
+| `planner` | `claude-opus-5-5` | planning, orchestrating, reviewing plans, hard bugs | `kimi-k3.1-pro` -> `glm-5.4` | `kimi-k3.1-pro` -> `glm-5.4` |
+| `executor` | `claude-sonnet-5-5` | editing code, fixing tests, tool calls | `step-5` -> `minimax-m4` | `step-5` -> `minimax-m4` |
+| `fast` | `claude-haiku-5-5` | subagents, codebase search, simple tasks | `deepseek-v4.1-flash` -> `minimax-m3.1-flash` | `muse-ember` -> `deepseek-v4.1-flash` -> `minimax-m3.1-flash` |
+| `trivial` | — | titles, summaries, classification, commit messages | `hy4-flash` -> `gpt-6-luna` -> `deepseek-v4.1-flash` | `muse-ember` -> `hy4-flash` -> `gpt-6-luna` |
+
+The default profile is `auto` when `.profile` is missing. Its `auto_order` is `[ember-sub, go]`, so `auto` is `ember-sub` until the `until` date (2026-12-15 23:59 PT), then `go`; it is not the `ember` profile. The date is checked only when the config is generated, at each start or switch: a proxy that keeps running after the date keeps using Ember. Ember is free until that date, then costs $0.07 / $0.35 per 1M tokens (input/output). A pinned profile (`ember`, `ember-sub`) never moves to `go` by itself: `until` only matters for `auto`.
+
+Off-peak: DeepSeek costs double at peak, Mon-Fri 01:00-04:00 and 06:00-10:00 UTC. Outside peak (weekends included) the hook swaps to `<alias>@offpeak`. With today's profiles only `executor` (and `claude-sonnet-5-5`) actually changes: `fast` already has DeepSeek first, or right behind Ember. Off-peak `executor` is `deepseek-v4.1-flash` -> `step-5` -> `minimax-m4` (in `ember`, Ember stays ahead of it).
+
+`.\scripts\switch.ps1 -Show` shows what is in use now.
 
 ## Structure
 
@@ -11,7 +24,7 @@ Clients use the `planner`, `executor` and `fast` aliases. For Claude Code there 
 |---|---|
 | `profiles.yaml` | source of truth: models, aliases and profiles |
 | `scripts/build_config.py` | generates `config.yaml` and `routing.json` (both out of git) |
-| `opencode_session.py`, `routing.py`, `tools_log.py` | proxy hook: session header, off-peak swap, tools log |
+| `opencode_session.py`, `routing.py`, `tools_log.py`, `calls_log.py` | proxy hook: session header, off-peak swap, tools log, calls log (`logs\calls.jsonl`) |
 | `scripts/` | start, profile switch, smoke test, quota, autostart, `claude-gw.ps1` |
 | `tests/` | `.venv\Scripts\python -m unittest discover -s tests` |
 | `clients/claude-code/` | Claude Code settings; copy `settings-opencode.example.json` to `settings-opencode.json` and put in the master key |
@@ -21,23 +34,23 @@ Clients use the `planner`, `executor` and `fast` aliases. For Claude Code there 
 | `docs/research/` | research and benchmarks behind `MODELS.md` |
 | `docs/history/` | initial plan and 2026-12-09 summary |
 
-## Status (2026-12-09): working
+## How it is used
 
-- `scripts\smoke-test.ps1`: 6/6 tests pass (chat, messages, tool use, streaming).
-- Headless Claude Code, via proxy: read and wrote files correctly.
+- Run `.\scripts\smoke-test.ps1` to check the proxy (chat, messages, tool use, streaming).
+- Headless Claude Code read and wrote files correctly through the proxy when tested on 2026-12-09. See also "Known limitations".
 - `~/.claude\settings.json` has **no** `env` block: plain `claude` uses the Anthropic subscription. The proxy is used through the OpenCode chat (VS Code extension) or, on purpose, with `claude --settings`. A global `env` pointing at the proxy silently moves every Claude Code session onto the Go quota (this happened on 2026-12-10 and used the 5 h window).
-- Switching tested: see "Switching to the Anthropic subscription".
 
 ## Switching models
 
 **Global (every client at once): profiles.** The source is `profiles.yaml`. `config.yaml` is generated from it: do not edit it by hand.
 
 ```powershell
-.\scripts\switch.ps1 auto     # Ember until 2026-12-15, then Go (on its own, at each start)
+.\scripts\switch.ps1 auto     # ember-sub until 2026-12-15 23:59 PT, then go (checked at each start or switch)
+.\scripts\switch.ps1 ember-sub # Muse Ember on fast/trivial, Go on planner/executor
 .\scripts\switch.ps1 ember    # Muse Ember by default, Go as fallback
 .\scripts\switch.ps1 go       # OpenCode Go only
 .\scripts\switch.ps1          # regenerates after you edit profiles.yaml
-.\scripts\switch.ps1 -Show    # shows the active profile
+.\scripts\switch.ps1 -Show    # shows what is in use now (profile, alias map, fallbacks, off-peak state)
 ```
 
 The switch regenerates `config.yaml` and restarts the proxy in about 20 s. Clients change nothing, because they keep asking for `planner`, `executor`, `fast` or `trivial`.
@@ -57,7 +70,8 @@ The switch regenerates `config.yaml` and restarts the proxy in about 20 s. Clien
 
 ## Daily operation
 
-- **Automatic proxy start at login:** run `.\scripts\install-autostart.ps1` once (scheduled task `model-proxy`, hidden, log at `logs\proxy.log`). Remove with `-Uninstall`. Without this the proxy only runs if you run `.\scripts\start.ps1`.
+- **Automatic proxy start at login:** run `.\scripts\install-autostart.ps1` once (scheduled task `model-proxy`, hidden, both output streams to `logs\proxy.log`). Remove with `-Uninstall`. Without this the proxy only runs if you start it with `.\scripts\start.ps1` or `.\scripts\switch.ps1`.
+- **Logs:** a hidden start by `switch.ps1` writes stdout to `logs\proxy.log` and stderr to `logs\proxy.err.log`; `start.ps1` in a terminal prints to the terminal. `calls_log.py` writes one JSON line per LLM call (metadata only) to `logs\calls.jsonl`, rotated at 10 MB to `calls.jsonl.1`.
 - **Smoke test:** `.\scripts\smoke-test.ps1` (with `-Upstream` it lists the real Go models).
 - **Claude Code:** open `claude` normally.
 - **Never expose port 4000 to the internet.**
@@ -81,7 +95,7 @@ That file restores `ANTHROPIC_BASE_URL=https://api.anthropic.com` and empties `A
 Provider **Custom Endpoint**: `Chat: Manage Language Models` → Add provider → Custom Endpoint.
 - Base URL: `http://127.0.0.1:4000/v1`
 - Key: `LITELLM_MASTER_KEY`
-- Models: `planner`, `executor`, `fast` (or the Anthropic names)
+- Models: `planner`, `executor`, `fast`, `trivial` (or the Anthropic names)
 - API type: Chat Completions (also accepts Anthropic Messages)
 
 Works in chat and agent mode; inline suggestions stay on the Copilot subscription.
@@ -89,7 +103,7 @@ Works in chat and agent mode; inline suggestions stay on the Copilot subscriptio
 ## First start (from-scratch setup)
 
 1. Copy `.env.example` to `.env`.
-2. Fill in `OPENCODE_API_KEY` and generate `LITELLM_MASTER_KEY` with the command in `.env.example`.
+2. Fill in `OPENCODE_API_KEY` and generate `LITELLM_MASTER_KEY` with the command in `.env.example`. `META_MODEL_API_KEY` is optional; it is needed for `muse-ember` (see `.env.example`).
 3. Start and validate, in this order:
    - (a) In one terminal: `.\scripts\start.ps1` (creates the venv and installs dependencies the 1st time).
    - (b) In another terminal: `.\scripts\smoke-test.ps1 -Upstream` (shows the real Go ids and tests the proxy).
@@ -106,7 +120,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 - `base_url`: `http://127.0.0.1:4000/v1`
 - `api_key`: the value of `LITELLM_MASTER_KEY`
-- `model`: an alias (`planner`, `executor` or `fast`)
+- `model`: an alias (`planner`, `executor`, `fast` or `trivial`)
 
 OpenAI SDK:
 
@@ -157,7 +171,7 @@ Process scope only; it does not touch settings files.
 | `ANTHROPIC_DEFAULT_OPUS_MODEL` | `planner` |
 | `ANTHROPIC_DEFAULT_SONNET_MODEL` | `executor` |
 | `ANTHROPIC_DEFAULT_HAIKU_MODEL` | `fast` |
-| `CLAUDE_CODE_SUBAGENT_MODEL` | `executor` |
+| `CLAUDE_CODE_SUBAGENT_MODEL` | `fast` |
 | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `1` |
 | `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` | `1` |
 
@@ -166,7 +180,7 @@ It also removes `ANTHROPIC_API_KEY` and `OPENCODE_API_KEY` from the process. An 
 ## Known limitations
 
 - Anthropic does not officially support Claude Code with non-Claude models: tool calls, thinking and streaming may fail.
-- Custom alias names may fail Claude Code's model validation. If so, rename the aliases in `config.yaml` to Claude-like ids.
+- Custom alias names may fail Claude Code's model validation. Claude-like names already exist via `claude_aliases` in `profiles.yaml` (`claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`); `config.yaml` is generated, never edit it by hand.
 - Per-client virtual keys require Postgres. The MVP uses only the master key.
 - OpenCode Go asks for its own user agent and a stable per-conversation `x-opencode-session` header: implemented in `opencode_session.py` (LiteLLM callback, wired in the generated `config.yaml`).
 - Go quota limits are shared (monthly; 5h window = 20%, weekly = 50%). The concurrency limit is not documented.
@@ -174,4 +188,4 @@ It also removes `ANTHROPIC_API_KEY` and `OPENCODE_API_KEY` from the process. An 
 
 ## Next steps
 
-See Phase 2 in [docs/history/PLAN.md](docs/history/PLAN.md#phase-2--automatic-model-selection).
+See Phase 2 in [docs/history/PLAN.md](docs/history/PLAN.md#phase-2--automatic-model-selection). Phase 2 is not implemented yet.
