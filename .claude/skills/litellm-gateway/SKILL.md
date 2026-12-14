@@ -18,6 +18,7 @@ LiteLLM 1.113.0 in `.venv`, listening only on `127.0.0.1:4000`. Clients ask for 
 | `opencode_session.py` | LiteLLM hook: `x-opencode-session` header, User-Agent, offpeak swap, `[tools]` log line, calls log | yes, carefully |
 | `routing.py` | pure logic used by the hook and the builder | yes, with tests |
 | `tools_log.py`, `calls_log.py` | pure logic used by the hook only, not the builder | yes, with tests |
+| `alias_endpoint.py` | `GET /model-proxy/aliases` (real model behind each alias) | yes, carefully |
 | `.env`, `.gateway-key` | secrets | **never read, print or copy** |
 
 ## Commands (PowerShell, from the repo root)

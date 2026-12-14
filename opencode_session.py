@@ -9,6 +9,8 @@ asks for its own user agent. The session id must be stable per conversation:
    change across the turns of the same conversation.
 
 Wired in config.yaml under `litellm_settings.callbacks`.
+
+Also registers `GET /model-proxy/aliases` (alias_endpoint.py) on the proxy app.
 """
 
 from __future__ import annotations
@@ -178,3 +180,10 @@ def _epoch(value: Any) -> float | None:
 
 
 proxy_handler_instance = OpencodeSessionHook()
+
+try:
+    from alias_endpoint import register as _register_aliases
+
+    _register_aliases()
+except Exception as exc:  # noqa: BLE001 - a broken endpoint must not stop the callback loading
+    print(f"[aliases] endpoint not registered: {type(exc).__name__}: {exc}", flush=True)

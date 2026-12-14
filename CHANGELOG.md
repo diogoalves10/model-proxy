@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `GET /model-proxy/aliases`: answers (same LiteLLM authentication as the
+  other proxy routes) which real model is behind each alias right now, after
+  the off-peak swap (`model`, `fallbacks`, `offpeak`, `use`), plus the active
+  profile. Catalog names only. `scripts/build_config.py` writes the data to
+  `routing.json`; an old `routing.json` without it answers 200 with an empty
+  `aliases`.
+
 ### Changed
 
 - README, `MODELS.md` and the skill now match `profiles.yaml` and the scripts.

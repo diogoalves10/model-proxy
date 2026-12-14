@@ -77,11 +77,32 @@ def offpeak_tiers(spec: dict[str, Any], tiers: dict[str, list[str]]) -> dict[str
 
 
 def routing_data(spec: dict[str, Any], profile: str) -> dict[str, Any]:
-    """Content of routing.json read by the hook: aliases with an @offpeak group and the peak window."""
+    """Content of routing.json read by the hook: aliases with an @offpeak group and the peak window.
+
+    `aliases` (catalog names only, never LiteLLM params) backs the
+    GET /model-proxy/aliases endpoint; `offpeak_chain` is present only for
+    tiers with an off-peak group.
+    """
     tiers = {t: spec["profiles"][profile][t] for t in TIERS}
     off = offpeak_tiers(spec, tiers)
-    aliases = list(off) + [a for a, t in spec.get("claude_aliases", {}).items() if t in off]
-    return {"profile": profile, "offpeak_aliases": aliases, "peak": (spec.get("offpeak") or {}).get("peak", {})}
+    offpeak_aliases = list(off) + [a for a, t in spec.get("claude_aliases", {}).items() if t in off]
+
+    def alias_entry(tier: str) -> dict[str, Any]:
+        entry: dict[str, Any] = {"chain": list(tiers[tier])}
+        if tier in off:
+            entry["offpeak_chain"] = list(off[tier])
+        entry["use"] = USE[tier]
+        return entry
+
+    aliases = {t: alias_entry(t) for t in TIERS}
+    for alias, tier in spec.get("claude_aliases", {}).items():
+        aliases[alias] = alias_entry(tier)
+    return {
+        "profile": profile,
+        "offpeak_aliases": offpeak_aliases,
+        "peak": (spec.get("offpeak") or {}).get("peak", {}),
+        "aliases": aliases,
+    }
 
 
 def build(spec: dict[str, Any], profile: str) -> dict[str, Any]:
@@ -150,6 +171,13 @@ WHY = {
     "gpt-6-luna": "backup for short tasks",
 }
 USE = {
+    "planner": "planning",
+    "executor": "writing code",
+    "fast": "subagents and quick tasks",
+    "trivial": "titles, commits, short summaries",
+}
+# Claude Code names shown by describe() / --show next to the short USE text.
+USE_CLAUDE = {
     "planner": "planning (Opus in Claude Code)",
     "executor": "writing code (Sonnet in Claude Code)",
     "fast": "subagents and quick tasks (Haiku)",
@@ -176,7 +204,7 @@ def describe(spec: dict[str, Any], profile: str, requested: str) -> str:
     for t in TIERS:
         chain = tiers[t] if peak or t not in off else off[t]
         fb = f"  | if it fails: {' -> '.join(chain[1:])}" if len(chain) > 1 else ""
-        lines.append(f"  {t:<9} {chain[0]:<20} because: {WHY.get(chain[0], '-')}  [{USE[t]}]{fb}")
+        lines.append(f"  {t:<9} {chain[0]:<20} because: {WHY.get(chain[0], '-')}  [{USE_CLAUDE[t]}]{fb}")
     lines.append("")
     lines.append("Models by exact name: " + ", ".join(spec["catalog"]))
     return "\n".join(lines)

@@ -159,6 +159,26 @@ print(r.content[0].text)
 
 Full tool-calling example: `examples/agent_openai.py`.
 
+## Which model is behind each alias
+
+`GET /model-proxy/aliases` answers which real model a request to each alias would use first, right now (after the off-peak swap). The master key is required; without it the proxy answers 401.
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:4000/model-proxy/aliases -Headers @{ Authorization = "Bearer $env:LITELLM_MASTER_KEY" }
+```
+
+Example answer, shortened to two aliases:
+
+```json
+{"version": 1, "profile": "go", "aliases": {
+  "executor": {"model": "deepseek-v4.1-flash", "fallbacks": ["step-5", "minimax-m4"], "offpeak": true, "use": "writing code"},
+  "planner": {"model": "kimi-k3.1-pro", "fallbacks": ["glm-5.4"], "offpeak": false, "use": "planning"}}}
+```
+
+`model` is the first catalog model of the active chain, `fallbacks` the rest of that chain in the configured order, and `offpeak` is true while the off-peak swap is active for that alias. `use` is a short text saying what the alias is for. Fallbacks are the configured order: this does not tell which model really answered a past call (that is `logs/calls.jsonl`).
+
+Models called by exact name are not listed. An empty `aliases` means `routing.json` is old: run `.\scripts\switch.ps1`.
+
 ## Variables claude-gw.ps1 sets
 
 Process scope only; it does not touch settings files.

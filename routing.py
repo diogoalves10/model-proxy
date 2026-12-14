@@ -58,3 +58,43 @@ def route(model: str, routing: dict[str, Any], now: datetime | None = None) -> s
     if not model or model.endswith(SUFFIX) or model not in routing.get("offpeak_aliases", []):
         return model
     return model if is_peak(routing.get("peak", {}), now) else model + SUFFIX
+
+
+def _valid_chain(value: Any) -> bool:
+    return isinstance(value, list) and bool(value) and all(isinstance(m, str) and m for m in value)
+
+
+def alias_report(routing: Any, now: datetime | None = None) -> dict[str, Any]:
+    """Report for GET /model-proxy/aliases: real model behind each alias right now.
+
+    Never raises and never copies unknown keys from `routing`: a missing or
+    malformed entry is skipped, and a malformed peak window (route() raises,
+    so the hook would send no swap) is reported as off-peak false with the
+    normal chain.
+    """
+    profile = routing.get("profile") if isinstance(routing, dict) else None
+    if not isinstance(profile, str):
+        profile = None
+    aliases: dict[str, Any] = {}
+    entries = routing.get("aliases") if isinstance(routing, dict) else None
+    if isinstance(entries, dict):
+        for name, entry in entries.items():
+            if not isinstance(name, str) or not isinstance(entry, dict):
+                continue
+            chain = entry.get("chain")
+            if not _valid_chain(chain):
+                continue
+            try:
+                offpeak = route(name, routing, now) != name
+            except Exception:  # noqa: BLE001 - malformed peak data: no swap, like the hook
+                offpeak = False
+            offpeak_chain = entry.get("offpeak_chain")
+            active = offpeak_chain if offpeak and _valid_chain(offpeak_chain) else chain
+            use = entry.get("use")
+            aliases[name] = {
+                "model": active[0],
+                "fallbacks": list(active[1:]),
+                "offpeak": offpeak,
+                "use": use if isinstance(use, str) else "",
+            }
+    return {"version": 1, "profile": profile, "aliases": aliases}
