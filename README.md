@@ -24,7 +24,7 @@ Off-peak: DeepSeek costs double at peak, Mon-Fri 01:00-04:00 and 06:00-10:00 UTC
 |---|---|
 | `profiles.yaml` | source of truth: models, aliases and profiles |
 | `scripts/build_config.py` | generates `config.yaml` and `routing.json` (both out of git) |
-| `opencode_session.py`, `routing.py`, `tools_log.py`, `calls_log.py`, `auto_route.py` | proxy hook: session header, off-peak swap, tools log, calls log (`logs\calls.jsonl`), rule-based `auto` routing |
+| `opencode_session.py`, `routing.py`, `tools_log.py`, `calls_log.py`, `auto_route.py`, `jev_client.py` | proxy hook: session header, off-peak swap, tools log, calls log (`logs\calls.jsonl`), rule-based `auto` routing, optional Jev classifier (off by default) |
 | `scripts/` | start, profile switch, smoke test, quota, autostart, `claude-gw.ps1` |
 | `tests/` | `.venv\Scripts\python -m unittest discover -s tests` |
 | `clients/claude-code/` | Claude Code settings; copy `settings-opencode.example.json` to `settings-opencode.json` and put in the master key |
@@ -203,9 +203,22 @@ The rules, in order, run over the last real user message, the tools and the esti
 | 9 | wording intent trivial/search in a small context | `trivial` / `fast` |
 | 10 | otherwise (including "ok, go on") | `executor` |
 
-Stickiness: while a conversation continues a tool loop the tier stays fixed (a model change mid-loop loses the prompt cache); a new user message may change it. Decisions are logged without message content: `[auto] auto -> planner (rule: plan_words)` in the proxy log, and `auto_tier` / `auto_rule` in each `logs/calls.jsonl` record, so the picks can be audited offline. To change the rules, edit the `auto_route` block in `profiles.yaml` and run `.\scripts\switch.ps1`.
+Stickiness: while a conversation continues a tool loop the tier stays fixed (a model change mid-loop loses the prompt cache); a new user message may change it. Decisions are logged without message content: `[auto] auto -> planner (rule: plan_words)` in the proxy log, and `auto_tier` / `auto_rule` / `auto_source` in each `logs/calls.jsonl` record, so the picks can be audited offline. To change the rules, edit the `auto_route` block in `profiles.yaml` and run `.\scripts\switch.ps1`.
 
 Limits: the rules are heuristics, not measurements; they have not been scored against real traffic yet. When in doubt they pick `executor`.
+
+### Optional Jev classifier (off by default)
+
+`jev_client.py` can sit in front of the rules: for a fresh user turn it sends Jev (TypeSafe AI) a short summary and uses its answer when confident, falling back to the rules otherwise. It ships **switched off** and answers only from fake transports in tests. It is active only when BOTH hold:
+
+- `auto_route.jev.enabled: true` in `profiles.yaml` (default `false`), and
+- `JEV_API_KEY` is set in the environment (`.env.example` has the placeholder).
+
+With either missing, **no network call is ever made** (proved by tests). Hard limit 300 ms (`jev.timeout_ms` accepts only 1..300; larger values are rejected by validation and clamped at runtime); a timeout, an error, an unknown value, a missing/non-finite/out-of-range confidence, or a confidence below `jev.min_confidence` (0.7) falls back to the rules, and a thread-safe circuit breaker (`failure_threshold` failures, then `cooldown_seconds` off) stops trying for a while. Tool-loop continuations, background calls, over-threshold contexts, plan mode, subagent outcomes and read-only-tool turns skip Jev entirely: Jev sits in front of the wording/default rules, never in front of the deterministic explicit signals. Decisions are logged as `[auto] auto -> planner (rule: jev, source: jev)` and recorded as `auto_source` (`jev` / `rules`) in `logs/calls.jsonl`.
+
+**Privacy note:** only a summary leaves the machine: the last real user message cut to `jev.limit_chars` (500), the number of tools and the estimated context size. The system prompt, tool results and file content are never sent. Key-like strings, e-mails and user paths are redacted and replaced with placeholders before sending. Redaction is pattern based and best effort: do not enable Jev for conversations that must stay private.
+
+**Unverified adapter:** the exact Jev request/response format could not be confirmed (the official docs were not reachable while writing this), so it is guessed from the facts in `docs/history/PLAN.md` 2.3 (endpoint `POST https://api.typesafe.ai/v1/systemone`, model `jev-latest`, a state plus typed questions) and kept in one small adapter in `jev_client.py`, marked unverified. Do not rely on it until the official docs have been read and the adapter fixed. Jev is recent and has no compliance certifications; use only in personal projects.
 
 ## Variables claude-gw.ps1 sets
 

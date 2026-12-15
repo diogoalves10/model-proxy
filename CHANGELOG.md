@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Optional Jev classifier in front of the `auto` wording/default rules
+  (`jev_client.py`, off by default; deterministic explicit signals such as
+  plan mode, subagent and read-only-tool outcomes always win): active only
+  with `auto_route.jev.enabled: true` in `profiles.yaml` **and**
+  `JEV_API_KEY` in the environment; with either missing no network call is
+  ever made. Sends only a short redacted summary (last user message cut to
+  `jev.limit_chars`, tool count, context size), 300 ms hard limit
+  (`jev.timeout_ms` accepts only 1..300), missing/invalid confidence,
+  confidence below `jev.min_confidence` or any failure falls back to the
+  rules, thread-safe circuit breaker after repeated failures. The Jev
+  request/response format is unverified (kept in one small adapter in
+  `jev_client.py`); `JEV_API_KEY` placeholder added to `.env.example`.
+  Records `auto_source` (`jev`/`rules`) in `logs/calls.jsonl`.
 - `auto` alias: a client that asks for model `auto` gets the tier picked by
   rules (`auto_route.py`, configured by the `auto_route` block in
   `profiles.yaml`: background calls, context size, sticky tool loops,
@@ -16,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   goes to `executor`). Opt-in: the tier aliases keep their behaviour. The
   hook resolves `auto` before the off-peak swap, logs
   `[auto] auto -> <tier> (rule: ...)` without message content, and records
-  `auto_tier`/`auto_rule` in `logs/calls.jsonl`. Removing the `auto_route`
+  `auto_tier`/`auto_rule`/`auto_source` in `logs/calls.jsonl`. Removing the `auto_route`
   block removes `auto` everywhere. The `auto` alias (model name) is not the
   `auto` profile.
 - `GET /model-proxy/aliases`: answers (same LiteLLM authentication as the

@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 import unicodedata
 from collections import OrderedDict
 
@@ -142,7 +143,7 @@ def _reminder_insides(raw: str) -> list:
 
 _TOP_KEYS = {
     "planner_context_tokens", "small_context_tokens", "background",
-    "loop_phrases", "plan_mode", "subagent", "tools", "words",
+    "loop_phrases", "plan_mode", "subagent", "tools", "words", "jev",
 }
 _SECTIONS = {
     "background": {"system_phrases", "user_phrases"},
@@ -154,7 +155,11 @@ _SECTIONS = {
 
 
 def validate(config) -> list:
-    """Human-readable auto_route config problems ([] when valid). Never raises."""
+    """Human-readable auto_route config problems ([] when valid). Never raises.
+
+    The optional `jev` block (jev_client.py) is validated by that module; a
+    missing block is fine (Jev off), a present-but-wrong one is a problem.
+    """
     problems: list = []
     try:
         if not isinstance(config, dict):
@@ -162,8 +167,12 @@ def validate(config) -> list:
         unknown = sorted(str(k) for k in config if k not in _TOP_KEYS)
         if unknown:
             problems.append(f"unknown auto_route keys: {', '.join(unknown)}")
-        for name in sorted(_TOP_KEYS - set(config)):
+        for name in sorted(_TOP_KEYS - {"jev"} - set(config)):
             problems.append(f"{name} must be present")
+        if "jev" in config:
+            from jev_client import validate_jev
+
+            problems.extend(validate_jev(config.get("jev")))
 
         def check_list(path, value):
             if not isinstance(value, list):
@@ -448,6 +457,7 @@ def _analyze(data, prep) -> dict:
         "names": [n.lower() for n in tool_names(data)],
         "system_blocks": [b for b in (_flat(b) for b in blocks) if b],
         "last_flat": _flat(last_text),
+        "last_text": last_text,
         "first_real_text": user_texts[real[0]] if real else "",
         "intent": _intent(last_text, prep) if last_idx is not None else None,
     }
@@ -524,20 +534,32 @@ def classify(data, config, headers=None) -> tuple:
 
 
 class AutoRouter:
-    """Stateful routing: a tool loop keeps the tier chosen for its conversation."""
+    """Stateful routing: a tool loop keeps the tier chosen for its conversation.
+
+    The optional Jev classifier (jev_client.py) may be injected as `jev`: when
+    it answers confidently the tier is Jev's and the source is "jev", otherwise
+    the rules above decide with source "rules". Jev is consulted only through
+    `decide_with_sources`; the plain `decide`/`classify` stay rules-only so the
+    existing callers and tests are untouched.
+    """
 
     _FORGET = frozenset(("background", "background_large", "error", "no_config"))
 
-    def __init__(self, max_keys: int = 1000) -> None:
+    def __init__(self, max_keys: int = 1000, jev=None) -> None:
         try:
             max_keys = int(max_keys)
         except Exception:  # noqa: BLE001
             max_keys = 1000
         self.max_keys = max_keys if max_keys > 0 else 1000
         self._mem: OrderedDict = OrderedDict()
+        self._jev = jev
+        # Guards _mem: the hook may resolve `auto` from worker threads (see
+        # opencode_session) while the event loop reads/writes it too.
+        self._mem_lock = threading.Lock()
 
     def __len__(self) -> int:
-        return len(self._mem)
+        with self._mem_lock:
+            return len(self._mem)
 
     def decide(self, data, config, session_id, headers=None) -> tuple:
         """Sticky routing; never raises and never keeps message text in memory."""
@@ -556,12 +578,96 @@ class AutoRouter:
                 analysis["first_real_text"].encode("utf-8", "ignore")
             ).hexdigest()
             key = ("" if session_id is None else str(session_id), agent, digest)
-            result = _apply(analysis, prep, hdrs, self._mem.get(key))
+            with self._mem_lock:
+                remembered = self._mem.get(key)
+            result = _apply(analysis, prep, hdrs, remembered)
             if result[1] not in self._FORGET:
-                self._mem[key] = result[0]
-                self._mem.move_to_end(key)
-                while len(self._mem) > self.max_keys:
-                    self._mem.popitem(last=False)
+                with self._mem_lock:
+                    self._mem[key] = result[0]
+                    self._mem.move_to_end(key)
+                    while len(self._mem) > self.max_keys:
+                        self._mem.popitem(last=False)
             return result
         except Exception:  # noqa: BLE001
             return (DEFAULT_TIER, "error")
+
+    def decide_with_sources(self, data, config, session_id, headers=None) -> tuple:
+        """Like `decide`, plus the source: (tier, rule, source).
+
+        source is "jev" when the injected Jev client answered confidently,
+        else "rules". Jev sits in front of the wording/default rules, not in
+        front of the deterministic explicit signals. It is consulted only
+        through the injected client and only when the analysis shows a fresh
+        user turn whose rule outcome is not in `_SKIP_JEV_RULES`: a tool-loop
+        continuation, a background call, an over-the-context-bar request,
+        plan mode, a subagent outcome or the read-only-tools outcome skips
+        Jev entirely (no network call) and keeps the sticky/rule outcome, so
+        Jev can never silently leave plan mode, break the cache or spend a
+        call on a turn the rules already decided deterministically.
+        """
+        try:
+            tier, rule = self.decide(data, config, session_id, headers)
+            try:
+                jev = getattr(self, "_jev", None)
+                if jev is None:
+                    return (tier, rule, "rules")
+                # Stateless re-analysis: same prep path as decide(), no Jev.
+                prep = _prep(config)
+                if prep is None:
+                    return (tier, rule, "rules")
+                analysis = _analyze(data, prep)
+                if analysis["is_loop"]:
+                    return (tier, rule, "rules")
+                # No real user text means there is nothing to classify: a
+                # malformed or user-less body (data=None, {}, messages=[],
+                # non-string content) must not spend a Jev call or let Jev
+                # override the rules' executor answer.
+                if not str(analysis.get("last_text") or "").strip():
+                    return (tier, rule, "rules")
+                if rule in _SKIP_JEV_RULES:
+                    return (tier, rule, "rules")
+                jtier, source = jev.classify(
+                    config,
+                    analysis.get("last_text", ""),
+                    len(analysis["names"]),
+                    analysis["tokens"],
+                )
+                if source == "jev" and jtier in TIERS:
+                    # Keep the sticky memory in sync with the tier actually
+                    # used, so the following tool-loop turns (which skip Jev)
+                    # stay on it.
+                    try:
+                        hdrs = _headers(headers)
+                        agent = tuple(
+                            (h, hdrs[h]) for h in prep["sub_headers"] if hdrs.get(h)
+                        )
+                        digest = hashlib.sha256(
+                            analysis["first_real_text"].encode("utf-8", "ignore")
+                        ).hexdigest()
+                        key = ("" if session_id is None else str(session_id), agent, digest)
+                        with self._mem_lock:
+                            self._mem[key] = jtier
+                            self._mem.move_to_end(key)
+                            while len(self._mem) > self.max_keys:
+                                self._mem.popitem(last=False)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    return (jtier, "jev", "jev")
+                return (tier, rule, "rules")
+            except Exception:  # noqa: BLE001 - Jev must never break routing
+                return (tier, rule, "rules")
+        except Exception:  # noqa: BLE001 - routing must never break a request
+            return (DEFAULT_TIER, "error", "rules")
+
+
+# Rules whose turns Jev must not spend a call on. Jev sits in front of the
+# wording/default rules only; these deterministic explicit signals always win:
+# background calls are trivial/fast by construction, an over-threshold
+# context is planner by construction, plan mode must not be silently left,
+# subagent identities (plan/edit) are explicit, and all-read-only tools mean
+# planning/reviewing. Tool loops are skipped separately in
+# decide_with_sources (rule "tool_loop" plus the is_loop check).
+_SKIP_JEV_RULES = frozenset((
+    "background", "background_large", "context",
+    "plan_mode", "subagent_plan", "subagent_edit", "subagent", "read_only_tools",
+))

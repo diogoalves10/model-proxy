@@ -88,6 +88,21 @@ auto_route:
   planner_context_tokens: 800000
   small_context_tokens: 20000
 
+  # Optional Jev classifier (jev_client.py), in front of the wording/default
+  # rules only (never plan mode, subagent or read-only-tool outcomes). Off
+  # by default and doubly gated: it also needs JEV_API_KEY in the
+  # environment (see .env.example). With either missing, no network call is
+  # ever made. timeout_ms is capped at the 300 ms hard limit. The Jev
+  # request/response format is UNVERIFIED (no network access to the official
+  # docs here): see jev_client.py and the README.
+  jev:
+    enabled: false
+    limit_chars: 500
+    timeout_ms: 300
+    min_confidence: 0.7
+    failure_threshold: 5
+    cooldown_seconds: 60
+
   # Background calls (titles, summaries, commit messages): no tools and a
   # recognisable system text, or a recognisable first user text.
   background:

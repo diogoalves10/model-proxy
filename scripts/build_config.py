@@ -213,6 +213,16 @@ def build(spec: dict[str, Any], profile: str) -> dict[str, Any]:
     }
 
 
+def jev_state(spec: dict[str, Any]) -> str:
+    """One-line Jev state for `describe`, from the validated auto_route block."""
+    from jev_client import read_jev_config
+
+    cfg = read_jev_config((spec.get("auto_route") or {}))
+    if cfg.get("enabled"):
+        return "Jev classifier: enabled (needs JEV_API_KEY; unverified format, see jev_client.py)"
+    return "Jev classifier: off (auto_route.jev.enabled is false)"
+
+
 WHY = {
     "muse-ember": "free until 2026-12-15 23:59 PT, then $0.07/$0.35 per 1M",
     "kimi-k3.1-pro": "the best at planning (Terminal-Bench 59.7%)",
@@ -266,6 +276,7 @@ def describe(spec: dict[str, Any], profile: str, requested: str) -> str:
         fb = f"  | if it fails: {' -> '.join(ex[1:])}" if len(ex) > 1 else ""
         lines.append("  auto      same chain as executor (hook picks the tier per request; "
                      f"overflow -> {spec.get('context_window_fallbacks', {}).get('executor', 'planner')}){fb}")
+        lines.append("  " + jev_state(spec))
     return "\n".join(lines)
 
 

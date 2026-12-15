@@ -19,6 +19,7 @@ Also registers `GET /model-proxy/aliases` (alias_endpoint.py) on the proxy app.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from collections import OrderedDict
@@ -28,6 +29,11 @@ from litellm.integrations.custom_logger import CustomLogger
 
 from auto_route import AutoRouter
 from calls_log import CallLogger, build_record
+
+try:
+    from jev_client import JevClient
+except Exception:  # noqa: BLE001 - Jev is optional; a broken classifier must
+    JevClient = None  # never stop the proxy from starting (rules still work)
 from routing import load_routing, route
 from tools_log import ToolSetTracker, format_tools_line, tool_names
 
@@ -79,35 +85,85 @@ class OpencodeSessionHook(CustomLogger):
         self._tool_tracker = ToolSetTracker()
         self._call_logger = CallLogger()
         self._auto_router = AutoRouter()
+        try:
+            self._jev_client = JevClient() if JevClient is not None else None
+            self._auto_router._jev = self._jev_client  # optional classifier
+        except Exception:  # noqa: BLE001 - Jev is optional; never break the hook
+            self._jev_client = None
 
-    def _resolve_auto(self, data: dict) -> tuple[str, str] | None:
-        """Tier/rule for an `auto` request; None for other aliases.
+    def _jev_active(self, config) -> bool:
+        """True when a Jev call is expected (enabled + key) for this config.
 
-        Safe on every error: falls back to executor with rule "error". The
-        log line never contains message content, and an exception's text can
-        contain some, so only the exception type is printed.
+        Only then is resolution run off the event loop; with Jev off the
+        cheap synchronous rules path stays on the loop.
+        """
+        try:
+            from jev_client import jev_enabled
+
+            return jev_enabled(config)
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def _resolve_auto_async(self, data: dict) -> tuple[str, str, str] | None:
+        """Async form of `_resolve_auto`: off-loop only when Jev is active."""
+        if not isinstance(data, dict) or data.get("model") != "auto":
+            return None
+        try:
+            config = load_routing().get("auto_route")
+        except Exception:  # noqa: BLE001 - _resolve_auto handles failures
+            config = None
+        if self._jev_active(config):
+            return await asyncio.to_thread(self._resolve_auto, data)
+        return self._resolve_auto(data)
+
+    def _resolve_auto(self, data: dict) -> tuple[str, str, str] | None:
+        """(tier, rule, source) for an `auto` request; None for other aliases.
+
+        source is "jev" when the optional Jev classifier picked the tier,
+        else "rules". Safe on every error: falls back to executor with rule
+        "error". The log line never contains message content, and an
+        exception's text can contain some, so only the exception type is
+        printed.
         """
         if not isinstance(data, dict) or data.get("model") != "auto":
             return None
-        tier, rule = "executor", "error"
+        tier, rule, source = "executor", "error", "rules"
         try:
             router = getattr(self, "_auto_router", None)
             if router is None:
                 router = AutoRouter()
                 self._auto_router = router
-            tier, rule = router.decide(
+            # Inject the Jev client lazily so a hook built before Jev existed
+            # (or with a test double) still works rules-only.
+            if getattr(router, "_jev", None) is None:
+                try:
+                    existing = getattr(self, "_jev_client", None)
+                    if existing is not None:
+                        router._jev = existing
+                        self._jev_client = existing
+                    elif JevClient is not None:
+                        router._jev = JevClient()
+                        self._jev_client = router._jev
+                except Exception:  # noqa: BLE001
+                    pass
+            config = load_routing().get("auto_route")
+            tier, rule, source = router.decide_with_sources(
                 data,
-                load_routing().get("auto_route"),
+                config,
                 session_id_for(data),
                 _request_headers(data),
             )
         except Exception as exc:  # noqa: BLE001 - never break a request
             print(f"[auto] error ({type(exc).__name__}), using executor", flush=True)
-            tier, rule = "executor", "error"
+            tier, rule, source = "executor", "error", "rules"
         data["model"] = tier
         if rule != "error":
-            print(f"[auto] auto -> {tier} (rule: {rule})", flush=True)
-        return (tier, rule)
+            # "source: jev" is shown only when Jev decided; rules-decided
+            # lines keep the original "[auto] auto -> <tier> (rule: ...)"
+            # shape. The source is always recorded in logs/calls.jsonl.
+            suffix = ", source: jev" if source == "jev" else ""
+            print(f"[auto] auto -> {tier} (rule: {rule}{suffix})", flush=True)
+        return (tier, rule, source)
 
     async def async_pre_call_hook(self, user_api_key_dict, cache, data: dict, call_type):  # type: ignore[override]
         # Alias as sent by the client, before any @offpeak swap.
@@ -115,7 +171,7 @@ class OpencodeSessionHook(CustomLogger):
         # The `auto` alias resolves to a tier first (auto_route.py); the
         # off-peak swap then applies to that tier, so `auto` can end in
         # `executor@offpeak`. Any error falls back to `executor`.
-        auto = self._resolve_auto(data) if isinstance(data, dict) else None
+        auto = await self._resolve_auto_async(data) if isinstance(data, dict) else None
         # Off-peak DeepSeek: alias -> alias@offpeak (see routing.py).
         # Any failure leaves the alias as sent (normal, peak order).
         try:
@@ -157,7 +213,7 @@ class OpencodeSessionHook(CustomLogger):
                 "routed": data.get("model"),
             }
             if auto is not None:
-                context["auto_tier"], context["auto_rule"] = auto
+                context["auto_tier"], context["auto_rule"], context["auto_source"] = auto
             call_id = data.get("litellm_call_id")
             if isinstance(call_id, str) and call_id:
                 self._remember(call_id, context)

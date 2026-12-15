@@ -19,6 +19,7 @@ LiteLLM 1.113.0 in `.venv`, listening only on `127.0.0.1:4000`. Clients ask for 
 | `routing.py` | pure logic used by the hook and the builder | yes, with tests |
 | `auto_route.py` | pure logic used by both the hook and the builder (`build_config.py` validates the block) | yes, with tests |
 | `tools_log.py`, `calls_log.py` | pure logic used by the hook only, not the builder | yes, with tests |
+| `jev_client.py` | optional Jev classifier in front of the `auto` rules (off by default; see below) | yes, with tests |
 | `alias_endpoint.py` | `GET /model-proxy/aliases` (real model behind each alias) | yes, carefully |
 | `.env`, `.gateway-key` | secrets | **never read, print or copy** |
 
@@ -60,13 +61,17 @@ Go bills `deepseek-v4.1-flash` at 2x on weekdays, UTC 01:00-04:00 and 06:00-10:0
 
 ## The `auto` alias (rule-based tier choice)
 
-Opt-in: only requests that ask for model `auto` use it; the tier aliases keep their behaviour. The `auto` alias (model name) is not the `auto` profile (active `auto_order` entry). The hook (`auto_route.py`, configured by the `auto_route` block in `profiles.yaml`) resolves `auto` to a tier first, then the off-peak swap applies, so `auto` can end in `executor@offpeak`. Any failure falls back to `executor`. Sticky per conversation inside a tool loop. Logged as `[auto] auto -> planner (rule: plan_words)` (never message content) and as `auto_tier`/`auto_rule` in `logs\calls.jsonl`. To change the rules: edit the `auto_route` block in `profiles.yaml` (thresholds, phrases, word lists), run `.\scripts\switch.ps1`, and check `tests\test_auto_route.py` still passes. `build_config.py` validates the block and generates a real `auto` group (same chain as `executor`) so `auto` is listed in `/v1/models` and still works if the hook fails; with no `auto_route` block there is no `auto` anywhere. `/model-proxy/aliases` reports `auto` with `model: null`, empty `fallbacks`, `offpeak: false` and `routes_to`.
+Opt-in: only requests that ask for model `auto` use it; the tier aliases keep their behaviour. The `auto` alias (model name) is not the `auto` profile (active `auto_order` entry). The hook (`auto_route.py`, configured by the `auto_route` block in `profiles.yaml`) resolves `auto` to a tier first, then the off-peak swap applies, so `auto` can end in `executor@offpeak`. Any failure falls back to `executor`. Sticky per conversation inside a tool loop. Logged as `[auto] auto -> planner (rule: plan_words)` (never message content) and as `auto_tier`/`auto_rule`/`auto_source` in `logs\calls.jsonl`. To change the rules: edit the `auto_route` block in `profiles.yaml` (thresholds, phrases, word lists), run `.\scripts\switch.ps1`, and check `tests\test_auto_route.py` still passes. `build_config.py` validates the block and generates a real `auto` group (same chain as `executor`) so `auto` is listed in `/v1/models` and still works if the hook fails; with no `auto_route` block there is no `auto` anywhere. `/model-proxy/aliases` reports `auto` with `model: null`, empty `fallbacks`, `offpeak: false` and `routes_to`.
+
+### Optional Jev classifier (off by default)
+
+`jev_client.py` can sit in front of the wording/default rules (never in front of the deterministic explicit signals). Doubly gated: `auto_route.jev.enabled: true` in `profiles.yaml` AND `JEV_API_KEY` in the environment; with either missing no network call is ever made. Sends only a short redacted summary (last user message cut to `jev.limit_chars`, tool count, context size — never system prompt, tool results or file content). 300 ms hard limit (`jev.timeout_ms` only 1..300, rejected above and clamped at runtime); timeout/error/unknown/missing-or-invalid confidence/low confidence (< `jev.min_confidence`) falls back to the rules; thread-safe circuit breaker after `jev.failure_threshold` failures for `jev.cooldown_seconds`. Tool loops, background calls, over-threshold contexts, plan mode, subagent outcomes and read-only-tool turns skip Jev. Logged as `[auto] auto -> planner (rule: jev, source: jev)` and `auto_source` (`jev`/`rules`) in `logs\calls.jsonl`. The Jev request/response format is **unverified** (guessed from `docs/history/PLAN.md` 2.3, kept in one adapter in `jev_client.py`); do not rely on it until the official docs are read.
 
 ## Logs
 
 - `logs\proxy.log`: requests (`POST /v1/... 200`), `[routing]`, `[tools]` and `[auto]` lines. A hidden start by `switch.ps1` sends stdout here and stderr to `logs\proxy.err.log`; the autostart task sends both streams to `logs\proxy.log`; `start.ps1` in a terminal prints to the terminal.
 - `logs\proxy.err.log`: tracebacks. Written only when `switch.ps1` started the proxy; after an autostart they are in `logs\proxy.log`, and an old `proxy.err.log` may be stale. Read the last `litellm.exceptions.*` line and the `LiteLLM: model group '...'` line under it.
-- `logs\calls.jsonl`: one JSON line per LLM call, metadata only (alias, routed group, model that answered, fallback, latency, tokens, cost, errors; plus `auto_tier`/`auto_rule` for `auto` calls), rotated at 10 MB to `calls.jsonl.1`. Written by `calls_log.py` via the hook.
+- `logs\calls.jsonl`: one JSON line per LLM call, metadata only (alias, routed group, model that answered, fallback, latency, tokens, cost, errors; plus `auto_tier`/`auto_rule`/`auto_source` for `auto` calls), rotated at 10 MB to `calls.jsonl.1`. Written by `calls_log.py` via the hook.
 
 ## Troubleshooting
 
@@ -79,7 +84,8 @@ Opt-in: only requests that ask for model `auto` use it; the tier aliases keep th
 | `no fallback model group was found` | model called by exact name, or tier without a second entry | add a fallback in the profile, or call the alias instead |
 | Go quota exhausted | 5 h window is 20% of the month | `.\scripts\usage.ps1`; switch to a profile that uses Ember (paid after 2026-12-15 23:59 PT: $0.07 / $0.35 per 1M) |
 | Claude Code via proxy burns quota fast | ~18-33k fixed tokens per request plus background calls | use only on purpose with `--settings settings-opencode.json`; never in global `~/.claude/settings.json` |
-| `auto` picks the wrong tier, or always `executor` | rules are heuristics; a missing/invalid `auto_route` block gives `executor` (`no_config`/`error`, see the `[auto]` line) | check `logs\calls.jsonl` `auto_tier`/`auto_rule`; tune the `auto_route` block in `profiles.yaml`, regenerate, and keep `tests\test_auto_route.py` green |
+| `auto` picks the wrong tier, or always `executor` | rules are heuristics; a missing/invalid `auto_route` block gives `executor` (`no_config`/`error`, see the `[auto]` line) | check `logs\calls.jsonl` `auto_tier`/`auto_rule`/`auto_source`; tune the `auto_route` block in `profiles.yaml`, regenerate, and keep `tests\test_auto_route.py` green |
+| Jev never runs (`auto_source` always `rules`) | off by default, or `JEV_API_KEY` missing, or the circuit breaker is open | set `auto_route.jev.enabled: true` and `JEV_API_KEY`, regenerate; the format is unverified until the official docs are read (fake-transport tests in `tests\test_jev_client.py`) |
 
 ## Rules
 

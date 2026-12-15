@@ -5,8 +5,9 @@ alias the client asked for, where it was routed (@offpeak), the deployment that
 answered, fallbacks, latency, tokens and errors. External tooling can join these
 records to OpenCode sessions by `session` (the `x-opencode-session` id).
 
-For an `auto` call the record also carries `auto_tier` and `auto_rule` (the
-tier and rule `auto_route.py` picked); other records omit them.
+For an `auto` call the record also carries `auto_tier`, `auto_rule` and
+`auto_source` (the tier and rule picked, and whether the optional Jev
+classifier or the rules picked it); other records omit them.
 
 Only metadata is logged: never message content, headers or keys.
 Rotation: at 10 MB the file becomes calls.jsonl.1 (one backup, overwritten).
@@ -95,6 +96,7 @@ def build_record(
         "fallback": bool(model_group and compare and model_group != compare),
         "auto_tier": context.get("auto_tier"),
         "auto_rule": context.get("auto_rule"),
+        "auto_source": context.get("auto_source") if context.get("auto_source") in ("rules", "jev") else None,
         "error_class": info.get("error_class") or (type(error).__name__ if error is not None else None),
         "error": short_error(info.get("error_message") or payload.get("error_str") or error),
         "model_id": payload.get("model_id"),
