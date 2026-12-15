@@ -214,7 +214,7 @@ def build(spec: dict[str, Any], profile: str) -> dict[str, Any]:
 
 
 WHY = {
-    "muse-ember": "free until 15/12",
+    "muse-ember": "free until 2026-12-15 23:59 PT, then $0.07/$0.35 per 1M",
     "kimi-k3.1-pro": "the best at planning (Terminal-Bench 59.7%)",
     "glm-5.4": "Kimi backup",
     "step-5": "good and concise; $60/month quota",
