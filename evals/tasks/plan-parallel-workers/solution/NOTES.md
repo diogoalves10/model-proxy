@@ -35,7 +35,7 @@ asks for the plan's own explanation that the two chains share no
 inputs, not merely the absence of a serialising dependency (that
 absence is already enforced by parallel_width >= 3, so the earlier
 `chains-not-serialised` wording, which restated the width check, was
-reworded per orchestrator decision #12); `independent-steps-named`,
+reworded on purpose); `independent-steps-named`,
 `changelog-scope` and `shared-file-single-owner` judge explanations
 and scope statements no deterministic check covers.
 

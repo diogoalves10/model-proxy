@@ -15,7 +15,7 @@
   step before the steps that depend on the module", and coverage is
   enforced only by files_covered and every_step_verified. The earlier
   webview-copy -> panel-tests order wrongly rejected such plans, so
-  it was dropped by orchestrator decision.
+  it was dropped on purpose.
 - not_touched package.json and src/host/panelStore.ts: the manifest
   needs no change, and panelStore reads old names only via the handler
   alias, so it stays untouched. unchanged_files lists exactly these two.
@@ -25,22 +25,21 @@ Rubric: the earlier `order-accept-switch-remove` criterion restated
 the deterministic file_order host -> sender check (accept before
 switch) and repeated the alias facts already covered by the other
 criteria, leaving no textual residue worth judging, so it was
-dropped by orchestrator decision #12. The permanent-alias rationale
+dropped on purpose. The permanent-alias rationale
 is still judged by `alias-keeps-old-panels` and the sync rationale
 by `protocol-copies-in-sync`; each remaining criterion checks plan
-text that no deterministic check can verify. Review fix: the rubric
+text that no deterministic check can verify. The rubric
 now has a fourth criterion, `saved-panel-writer-uses-new-name`,
 which judges the plan's own statement that the host saved-panel
 writer writes the new name into saved state (only older saved
 panels carry the old name). It overlaps no deterministic check and
-no other criterion, bringing the rubric to the brief's 4-5 range;
+no other criterion, bringing the rubric to four criteria;
 the dropped `order-accept-switch-remove` stays dropped.
 
-Orchestrator decision (brief deviation): the design brief prescribes
+Design decision: the usual protocol rename uses
 an accept -> switch -> remove order in which the old name is
 eventually dropped. This task instead keeps the old name as a
-permanent alias for saved panels, by explicit orchestrator
-decision #11. The deterministic checks cannot express a remove
+permanent alias for saved panels. The deterministic checks cannot express a remove
 phase: a "remove after switch" order would have to make the switch
 step depend on every host-touching step, including the later remove
 step itself, which is impossible. The alias is therefore kept

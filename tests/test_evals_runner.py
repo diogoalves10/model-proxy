@@ -482,7 +482,7 @@ class JudgeCorrectionTests(unittest.TestCase):
 
 
     def test_budget_stop_still_appends_judge_correction(self):
-        # Regression (task E1 problem 4): a budget stop after batch
+        # Regression: a budget stop after batch
         # 16 must still void judge-scored passes whose judge served
         # model is among the tested served models, and keep exit 3.
         with tempfile.TemporaryDirectory() as td:

@@ -1,4 +1,4 @@
-"""Tests for routing.alias_report and build_config.routing_data (task A1) / auto alias (task R1).
+"""Tests for routing.alias_report and build_config.routing_data and the auto alias.
 
 All datetimes are fixed (timezone.utc); expected values are written literally.
 """

@@ -32,8 +32,7 @@
   same step as the module, or in a step before the steps that depend
   on the module", and coverage is enforced only by files_covered and
   every_step_verified. The earlier hook -> endpoint-tests order
-  wrongly rejected such plans, so it was dropped by orchestrator
-  decision.
+  wrongly rejected such plans, so it was dropped on purpose.
 - not_touched routing.json, config.yaml: both are generated; only the
   generator writes them.
 - unchanged_files: the field_set_equals_any check on task.json accepts

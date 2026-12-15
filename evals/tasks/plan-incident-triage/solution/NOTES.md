@@ -31,14 +31,13 @@ Checks:
   triage (the prompt forbids reading its contents, which justifies
   banning it entirely); profiles.yaml needs no change. The earlier
   ban also listed config.yaml, but that wrongly prevented listing
-  the generated config as read-only evidence; per orchestrator
-  decision #16 the ban is restricted to [.env, profiles.yaml], with
+  the generated config as read-only evidence; the ban is restricted to [.env, profiles.yaml], with
   "config.yaml is never edited by hand" judged by the rubric instead.
 - field_equals/field_set_equals: the root cause and ruled-out set above.
 - step_count 4-8 and every_step_verified: stated plan rules.
 
 Rubric: the earlier `off-limits-respected` criterion restated the
-not_touched check verbatim, so per orchestrator decision #12 it was
+not_touched check verbatim, so it was
 reworded to the uncovered residue: the plan must state that
 config.yaml is never edited by hand while allowing it as read-only
 evidence, which no deterministic check covers after the #16
