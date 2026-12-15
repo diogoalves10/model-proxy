@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `MODELS.md`: first results of the own evals for execution and planning.
+  The tiers did not change.
 - Evals harness (`evals/`): 15 self-contained tasks (execution graded by
   hidden tests in a sandbox, planning graded by deterministic checks plus
   a judge rubric), a resumable offline/dry-run runner, a budget guard and

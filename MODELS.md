@@ -1,6 +1,6 @@
 # Model policy — OpenCode Go
 
-Review: **2026-12-09**; tiers updated **2026-12-10**. Review every 2 months or when Go changes its model list.
+Review: **2026-12-09**; tiers updated **2026-12-10**, checked with our own tasks **2026-12-15** (no change). Review every 2 months or when Go changes its model list.
 
 ## How Go counts usage
 
@@ -37,7 +37,7 @@ A client may also ask for the `auto` alias and let the proxy pick the tier per r
 | `muse-ember` | `muse-ember-1.1` | Meta Model API (`https://api.meta.ai/v1`) | **Free until 2026-12-15 23:59 PT**; then $0.07 / $0.35 per 1M. 150 RPM and 3M TPM per team. 1M context, tool calling. |
 
 - Spends no Go quota. Needs `META_MODEL_API_KEY` in `.env` (dev.meta.ai → API keys).
-- Primary for `fast` and `trivial` in `ember-sub`, and for all four tiers in `ember`. Not used in `go`. Not tested with our own tasks.
+- Primary for `fast` and `trivial` in `ember-sub`, and for all four tiers in `ember`. Not used in `go`. Own-task results: see "Own evals" below.
 - Alternative: OpenRouter `meta/muse-ember-1.1:free` (20 requests/min, 50/day without credits).
 - After 2026-12-15 23:59 PT it is paid ($0.07 / $0.35 per 1M). Whether it stays is decided in `profiles.yaml` (`config.yaml` is generated): `auto` resolves to `ember-sub` until that date, then `go`, checked only when the config is generated at each start or switch. A proxy that keeps running after the date keeps using Ember at the paid price; a pinned profile (`ember`, `ember-sub`) never moves to `go` by itself.
 
@@ -57,6 +57,40 @@ Where `docs/research/opencode-go-models/report.md` (2026-12-10) differs from thi
 - **Kimi vs GLM:** the original Kimi K3 (the former `planner`) is weak and discontinued (AA 17, TB 23%), and GLM-5.4 was better than it. But **Kimi K3.1 Pro** beats GLM-5.4 on the index (47 vs 42), on Terminal-Bench (68% vs 46%) and on AutomationBench (73 vs 69), and spends less per task ($3.68 vs $5.08).
 - **qwen3.8-max** (former `executor`): no AA data, and a single Terminal-Bench result of 27%. Replaced.
 - **claude-haiku-5-5** (former `fast`): very verbose (226k tokens/task) and weak at agentic tasks. Replaced.
+
+### Own evals (2026-12-15)
+
+Tasks from `evals/`, run through the proxy with `--max-tokens 32000 --concurrency 4`. Cost is the Go price per attempt.
+
+**Execution**: 11 tasks, graded by hidden tests.
+
+| Model | Passed | Median time | Cost per attempt | What failed |
+|---|---|---|---|---|
+| `step-5` | 32/33 | 78 s | $0.031 | `code-commit-clean` once |
+| `deepseek-v4.1-flash` | 30/33 | 90 s | $0.007 | `code-commit-clean` every time |
+| `muse-ember` | 30/33 | 67 s | free at the time | `code-shell-split` twice, `code-commit-clean` once |
+| `minimax-m4` | 10/11 (one repeat) | 204 s | $0.058 | `code-commit-clean` once |
+
+Every `code-commit-clean` failure was an answer that never arrived: five of the six hit the token limit while still reasoning, and one came back empty.
+
+**Planning**: 4 tasks, 3 repeats, graded by fixed checks and by `muse-ember` as judge.
+
+| Model | Passed | Median time | Cost per attempt |
+|---|---|---|---|
+| `kimi-k3.1-pro` | 11/12 | 69 s | $0.076 |
+| `deepseek-v4.1-flash` | 11/12 | 88 s | $0.004 |
+| `glm-5.4` | 10/12 | 55 s | $0.027 |
+| `step-5` | 9/12 | 63 s | $0.023 |
+
+Five of the seven planning failures come from one strict check in `plan-alias-endpoint`: the endpoint step must wait for the generator step. Building both at the same time against an agreed format is defensible, and without that check the four models would reach at most 11 or 12 out of 12 (those plans never went to the judge).
+
+What this supports:
+
+- `step-5` stays first in `executor`, and using `deepseek-v4.1-flash` there off-peak is reasonable: close results for about a quarter of the cost.
+- `minimax-m4` works as a fallback, but it was the slowest and the most expensive of the execution models.
+- The planning tasks are too easy to rank planners. `planner` stays as it is, based on the public benchmarks above.
+
+Limits: few tasks, all taken from this project and its VS Code extension, and differences of one or two passes are noise. Some graders were corrected after a first run rejected valid answers. The rename task and all planning tasks were then run again, and only the new runs count here.
 
 ## Rules for saving quota
 
@@ -80,7 +114,7 @@ Where `docs/research/opencode-go-models/report.md` (2026-12-10) differs from thi
 - There is no Aider, SWE-bench Verified, LiveCodeBench or BFCL data for these models. The rankings come from Artificial Analysis and Terminal-Bench.
 - In AA, `deepseek-v4.1-flash` appears as "V4.1 Flash 1017". It may not be exactly the same version as Go's.
 - Go may weight models differently from AA's price list. Confirm in the Go Console.
-- Validate with your own tasks (Phase 2 eval in `docs/history/PLAN.md`) before locking in.
+- The own evals are small (see "Own evals"): they show that a model is good enough for a tier, not which of two close models is better.
 
 ## Sources
 
