@@ -17,6 +17,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from routing import ROUTING_FILE, SUFFIX, is_peak, offpeak_chain  # noqa: E402
+import auto_route  # noqa: E402
 
 PROFILES = ROOT / "profiles.yaml"
 ACTIVE = ROOT / ".profile"
@@ -38,6 +39,30 @@ SETTINGS: dict[str, Any] = {
     "num_retries": 1,
     "request_timeout": 600,
 }
+
+
+# `auto` alias: its `use` text in routing.json, shown by the aliases endpoint.
+USE_AUTO = "proxy picks the tier per request (planner, executor, fast, trivial)"
+
+
+def validate_auto_route(spec: dict[str, Any]) -> dict[str, Any] | None:
+    """The validated `auto_route` block from profiles.yaml, or None if absent.
+
+    Exits with one clear message per problem, so an authoring mistake fails
+    the build instead of silently disabling the alias.
+    """
+    if "auto_route" not in spec:
+        return None
+    block = spec["auto_route"]  # present but null/wrong-typed: validate rejects it
+    problems = auto_route.validate(block)
+    if problems:
+        raise SystemExit("profiles.yaml auto_route invalid:\n  - " + "\n  - ".join(problems))
+    catalog = spec.get("catalog", {})
+    claude_aliases = spec.get("claude_aliases", {}) or {}
+    if "auto" in catalog or "auto" in claude_aliases:
+        raise SystemExit("profiles.yaml: the name `auto` is reserved for the auto alias; "
+                         "rename the catalog model or Claude alias called `auto`")
+    return block
 
 
 def requested_profile() -> str:
@@ -81,11 +106,14 @@ def routing_data(spec: dict[str, Any], profile: str) -> dict[str, Any]:
 
     `aliases` (catalog names only, never LiteLLM params) backs the
     GET /model-proxy/aliases endpoint; `offpeak_chain` is present only for
-    tiers with an off-peak group.
+    tiers with an off-peak group. With an `auto_route` block, the validated
+    block is copied under "auto_route" for the hook and `aliases` gains
+    "auto" (no chain: the tier is picked per request; see alias_report).
     """
     tiers = {t: spec["profiles"][profile][t] for t in TIERS}
     off = offpeak_tiers(spec, tiers)
     offpeak_aliases = list(off) + [a for a, t in spec.get("claude_aliases", {}).items() if t in off]
+    auto_block = validate_auto_route(spec)
 
     def alias_entry(tier: str) -> dict[str, Any]:
         entry: dict[str, Any] = {"chain": list(tiers[tier])}
@@ -97,12 +125,17 @@ def routing_data(spec: dict[str, Any], profile: str) -> dict[str, Any]:
     aliases = {t: alias_entry(t) for t in TIERS}
     for alias, tier in spec.get("claude_aliases", {}).items():
         aliases[alias] = alias_entry(tier)
-    return {
+    if auto_block is not None:
+        aliases["auto"] = {"routes_to": list(TIERS), "use": USE_AUTO}
+    data: dict[str, Any] = {
         "profile": profile,
         "offpeak_aliases": offpeak_aliases,
         "peak": (spec.get("offpeak") or {}).get("peak", {}),
         "aliases": aliases,
     }
+    if auto_block is not None:
+        data["auto_route"] = auto_block
+    return data
 
 
 def build(spec: dict[str, Any], profile: str) -> dict[str, Any]:
@@ -112,6 +145,7 @@ def build(spec: dict[str, Any], profile: str) -> dict[str, Any]:
         missing = [m for m in chain if m not in catalog]
         if missing:
             raise SystemExit(f"{profile}.{tier}: models not in the catalog: {missing}")
+    auto_block = validate_auto_route(spec)
 
     def entry(name: str, target: str) -> dict[str, Any]:
         params = dict(catalog[target])
@@ -134,6 +168,12 @@ def build(spec: dict[str, Any], profile: str) -> dict[str, Any]:
             off_aliases[alias] = tier
     for alias, tier in off_aliases.items():
         model_list.append(entry(alias + SUFFIX, off[tier][0]))
+    # The `auto` group: same chain as `executor`, so `auto` is listed in
+    # /v1/models and works (executor first, planner on overflow) even if the
+    # hook fails. There is deliberately no `auto@offpeak`: the hook resolves
+    # `auto` to a tier first, then the off-peak swap applies to that tier.
+    if auto_block is not None:
+        model_list.append(entry("auto", tiers["executor"][0]))
     # Every catalog model by exact name (one-off choice + fallback targets)
     model_list += [entry(name, name) for name in catalog]
 
@@ -144,6 +184,8 @@ def build(spec: dict[str, Any], profile: str) -> dict[str, Any]:
     for alias, tier in off_aliases.items():
         if len(off[tier]) > 1:
             fallbacks.append({alias + SUFFIX: off[tier][1:]})
+    if auto_block is not None and len(tiers["executor"]) > 1:
+        fallbacks.append({"auto": tiers["executor"][1:]})
 
     ctx = []
     for src, dst in spec.get("context_window_fallbacks", {}).items():
@@ -151,6 +193,18 @@ def build(spec: dict[str, Any], profile: str) -> dict[str, Any]:
         for alias, tier in spec.get("claude_aliases", {}).items():
             if tier == src:
                 ctx.append({alias: [k for k, v in spec["claude_aliases"].items() if v == dst]})
+        # The @offpeak groups get the same context overflow target as their
+        # base alias (executor@offpeak -> planner, claude-sonnet-5-5@offpeak
+        # -> claude-opus-5-5): without it an overflow there had nowhere to go.
+        if src in off:
+            ctx.append({src + SUFFIX: [dst]})
+            for alias, tier in spec.get("claude_aliases", {}).items():
+                if tier == src and alias in off_aliases:
+                    ctx.append({alias + SUFFIX: [k for k, v in spec["claude_aliases"].items() if v == dst]})
+    if auto_block is not None:
+        # `auto` resolves to `executor` (the hook normally rewrites it), so
+        # its overflow target is the same one executor has.
+        ctx.append({"auto": [spec.get("context_window_fallbacks", {}).get("executor", "planner")]})
 
     return {
         "model_list": model_list,
@@ -207,6 +261,11 @@ def describe(spec: dict[str, Any], profile: str, requested: str) -> str:
         lines.append(f"  {t:<9} {chain[0]:<20} because: {WHY.get(chain[0], '-')}  [{USE_CLAUDE[t]}]{fb}")
     lines.append("")
     lines.append("Models by exact name: " + ", ".join(spec["catalog"]))
+    if "auto_route" in spec:
+        ex = tiers["executor"]
+        fb = f"  | if it fails: {' -> '.join(ex[1:])}" if len(ex) > 1 else ""
+        lines.append("  auto      same chain as executor (hook picks the tier per request; "
+                     f"overflow -> {spec.get('context_window_fallbacks', {}).get('executor', 'planner')}){fb}")
     return "\n".join(lines)
 
 

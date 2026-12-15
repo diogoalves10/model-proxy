@@ -1,4 +1,4 @@
-"""Tests for routing.alias_report and build_config.routing_data (task A1).
+"""Tests for routing.alias_report and build_config.routing_data (task A1) / auto alias (task R1).
 
 All datetimes are fixed (timezone.utc); expected values are written literally.
 """
@@ -12,6 +12,8 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
+
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -197,6 +199,69 @@ class AliasReportTests(unittest.TestCase):
             {"model": "step-5", "fallbacks": ["minimax-m4"], "offpeak": False, "use": "writing code"},
         )
 
+    def test_auto_alias_report_is_model_null_with_routes_to(self) -> None:
+        data = routing()
+        data["aliases"]["auto"] = {
+            "routes_to": ["planner", "executor", "fast", "trivial"],
+            "use": "proxy picks the tier per request (planner, executor, fast, trivial)",
+            "api_key": "must-not-leak",
+        }
+        for now in (PEAK_TIME, OFFPEAK_TIME):
+            with self.subTest(now=now):
+                self.assertEqual(
+                    alias_report(data, now)["aliases"]["auto"],
+                    {
+                        "model": None,
+                        "fallbacks": [],
+                        "offpeak": False,
+                        "use": "proxy picks the tier per request (planner, executor, fast, trivial)",
+                        "routes_to": ["planner", "executor", "fast", "trivial"],
+                    },
+                )
+        self.assertNotIn("api_key", json.dumps(alias_report(data, PEAK_TIME)))
+        self.assertNotIn("must-not-leak", json.dumps(alias_report(data, PEAK_TIME)))
+
+    def test_auto_alias_with_bad_routes_to_is_skipped(self) -> None:
+        for bad in (None, [], "planner", [7], [""], 42):
+            data = routing()
+            data["aliases"]["auto"] = {"routes_to": bad, "use": "pick"}
+            with self.subTest(bad=bad):
+                self.assertNotIn("auto", alias_report(data, PEAK_TIME)["aliases"])
+
+    def test_auto_alias_without_valid_chain_stays_skipped(self) -> None:
+        # old routing.json (no chain, no routes_to) keeps today's behaviour
+        data = routing()
+        data["aliases"]["auto"] = {"use": "pick"}
+        self.assertNotIn("auto", alias_report(data, PEAK_TIME)["aliases"])
+
+    def test_malformed_chain_with_routes_to_stays_skipped(self) -> None:
+        # The route-shaped alias is only for an entry with valid routes_to and
+        # NO chain. A supplied-but-malformed chain (empty, non-list, or
+        # mixed-type) is skipped as before, however good routes_to looks.
+        for bad_chain in ([], "planner", [7], ["planner", 7], [""]):
+            data = routing()
+            data["aliases"]["auto"] = {
+                "chain": bad_chain,
+                "routes_to": ["planner", "executor"],
+                "use": "pick",
+            }
+            with self.subTest(bad_chain=bad_chain):
+                self.assertNotIn("auto", alias_report(data, PEAK_TIME)["aliases"])
+
+    def test_absent_and_null_chain_with_routes_to_still_route_shape(self) -> None:
+        for entry in (
+            {"routes_to": ["planner"], "use": "pick"},
+            {"chain": None, "routes_to": ["planner"], "use": "pick"},
+        ):
+            data = routing()
+            data["aliases"]["auto"] = entry
+            with self.subTest(entry=entry):
+                self.assertEqual(
+                    alias_report(data, PEAK_TIME)["aliases"]["auto"],
+                    {"model": None, "fallbacks": [], "offpeak": False,
+                     "use": "pick", "routes_to": ["planner"]},
+                )
+
 
 def spec() -> dict:
     return {
@@ -286,6 +351,91 @@ class RoutingDataTests(unittest.TestCase):
             "[titles, commits, short summaries]",
         ):
             self.assertIn(note, text)
+
+
+def auto_spec() -> dict:
+    """Minimal valid spec with the real auto_route block, for build_config tests."""
+    data = spec()
+    data["auto_route"] = copy.deepcopy(
+        yaml.safe_load((ROOT / "profiles.yaml").read_text(encoding="utf-8"))["auto_route"]
+    )
+    data["context_window_fallbacks"] = {"executor": "planner"}
+    return data
+
+
+class AutoBuildTests(unittest.TestCase):
+    def test_auto_group_same_chain_as_executor(self) -> None:
+        cfg = bc.build(auto_spec(), "test")
+        names = {entry["model_name"]: entry for entry in cfg["model_list"]}
+        self.assertIn("auto", names)
+        self.assertEqual(names["auto"]["litellm_params"]["model"], "opencode_go/step-5")  # executor primary
+        self.assertNotIn("auto@offpeak", names)
+        self.assertIn({"auto": ["minimax-m4"]}, cfg["litellm_settings"]["fallbacks"])
+
+    def test_context_fallbacks_cover_offpeak_and_auto(self) -> None:
+        ctx = bc.build(auto_spec(), "test")["litellm_settings"]["context_window_fallbacks"]
+        self.assertIn({"executor": ["planner"]}, ctx)
+        self.assertIn({"executor@offpeak": ["planner"]}, ctx)
+        self.assertIn({"claude-sonnet-5-5@offpeak": ["claude-opus-5-5"]}, ctx)
+        self.assertIn({"auto": ["planner"]}, ctx)
+
+    def test_no_auto_route_block_means_no_auto_anywhere(self) -> None:
+        plain = spec()
+        plain["context_window_fallbacks"] = {"executor": "planner"}
+        cfg = bc.build(plain, "test")
+        names = {entry["model_name"] for entry in cfg["model_list"]}
+        self.assertNotIn("auto", names)
+        for grouping in ("fallbacks", "context_window_fallbacks"):
+            self.assertNotIn("auto", json.dumps(cfg["litellm_settings"][grouping]))
+        data = bc.routing_data(plain, "test")
+        self.assertNotIn("auto_route", data)
+        self.assertNotIn("auto", data["aliases"])
+
+    def test_routing_data_carries_auto_route_and_alias(self) -> None:
+        data = bc.routing_data(auto_spec(), "test")
+        self.assertIn("auto_route", data)
+        self.assertEqual(data["auto_route"]["planner_context_tokens"], 800000)
+        self.assertEqual(
+            data["aliases"]["auto"],
+            {"routes_to": ["planner", "executor", "fast", "trivial"],
+             "use": "proxy picks the tier per request (planner, executor, fast, trivial)"},
+        )
+
+    def test_describe_shows_one_auto_line(self) -> None:
+        with patch.object(bc, "is_peak", return_value=True):
+            text = bc.describe(auto_spec(), "test", "test")
+        auto_lines = [line for line in text.splitlines() if line.strip().startswith("auto ")]
+        self.assertEqual(len(auto_lines), 1)
+        self.assertIn("planner", auto_lines[0])
+
+    def test_invalid_auto_route_block_exits(self) -> None:
+        bad = auto_spec()
+        bad["auto_route"] = {"small_context_tokens": 1}
+        with self.assertRaises(SystemExit):
+            bc.build(bad, "test")
+        with self.assertRaises(SystemExit):
+            bc.routing_data(bad, "test")
+
+    def test_null_auto_route_block_exits(self) -> None:
+        # A present `auto_route:` with no value is an authoring mistake, not
+        # "feature off": both build and routing_data must reject null.
+        bad = spec()
+        bad["auto_route"] = None
+        with self.assertRaises(SystemExit):
+            bc.build(bad, "test")
+        with self.assertRaises(SystemExit):
+            bc.routing_data(bad, "test")
+
+    def test_auto_name_is_reserved_in_catalog_and_claude_aliases(self) -> None:
+        for mutate in (
+            lambda d: d["catalog"].__setitem__("auto", {"model": "opencode_go/step-5"}),
+            lambda d: d["claude_aliases"].__setitem__("auto", "planner"),
+        ):
+            bad = auto_spec()
+            mutate(bad)
+            with self.subTest(bad=bad["catalog"].keys()):
+                with self.assertRaises(SystemExit):
+                    bc.build(bad, "test")
 
 
 if __name__ == "__main__":

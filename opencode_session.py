@@ -10,6 +10,10 @@ asks for its own user agent. The session id must be stable per conversation:
 
 Wired in config.yaml under `litellm_settings.callbacks`.
 
+Also resolves the `auto` alias to a tier (auto_route.py) before the off-peak
+swap, so `auto` can end in `executor@offpeak`. Any routing error falls back
+to `executor`; the request is never broken by the router.
+
 Also registers `GET /model-proxy/aliases` (alias_endpoint.py) on the proxy app.
 """
 
@@ -22,6 +26,7 @@ from typing import Any
 
 from litellm.integrations.custom_logger import CustomLogger
 
+from auto_route import AutoRouter
 from calls_log import CallLogger, build_record
 from routing import load_routing, route
 from tools_log import ToolSetTracker, format_tools_line, tool_names
@@ -73,10 +78,44 @@ class OpencodeSessionHook(CustomLogger):
             pass
         self._tool_tracker = ToolSetTracker()
         self._call_logger = CallLogger()
+        self._auto_router = AutoRouter()
+
+    def _resolve_auto(self, data: dict) -> tuple[str, str] | None:
+        """Tier/rule for an `auto` request; None for other aliases.
+
+        Safe on every error: falls back to executor with rule "error". The
+        log line never contains message content, and an exception's text can
+        contain some, so only the exception type is printed.
+        """
+        if not isinstance(data, dict) or data.get("model") != "auto":
+            return None
+        tier, rule = "executor", "error"
+        try:
+            router = getattr(self, "_auto_router", None)
+            if router is None:
+                router = AutoRouter()
+                self._auto_router = router
+            tier, rule = router.decide(
+                data,
+                load_routing().get("auto_route"),
+                session_id_for(data),
+                _request_headers(data),
+            )
+        except Exception as exc:  # noqa: BLE001 - never break a request
+            print(f"[auto] error ({type(exc).__name__}), using executor", flush=True)
+            tier, rule = "executor", "error"
+        data["model"] = tier
+        if rule != "error":
+            print(f"[auto] auto -> {tier} (rule: {rule})", flush=True)
+        return (tier, rule)
 
     async def async_pre_call_hook(self, user_api_key_dict, cache, data: dict, call_type):  # type: ignore[override]
         # Alias as sent by the client, before any @offpeak swap.
         requested_model = data.get("model") if isinstance(data, dict) else None
+        # The `auto` alias resolves to a tier first (auto_route.py); the
+        # off-peak swap then applies to that tier, so `auto` can end in
+        # `executor@offpeak`. Any error falls back to `executor`.
+        auto = self._resolve_auto(data) if isinstance(data, dict) else None
         # Off-peak DeepSeek: alias -> alias@offpeak (see routing.py).
         # Any failure leaves the alias as sent (normal, peak order).
         try:
@@ -86,7 +125,7 @@ class OpencodeSessionHook(CustomLogger):
                 data["model"] = routed
                 print(f"[routing] {model} -> {routed} (DeepSeek off-peak)", flush=True)
         except Exception as exc:  # noqa: BLE001
-            print(f"[routing] error, no swap: {exc}", flush=True)
+            print(f"[routing] error ({type(exc).__name__}), no swap", flush=True)
         # Logs the request's tools (once per session/model and set).
         # Must never break the request: any error stays silent.
         try:
@@ -117,6 +156,8 @@ class OpencodeSessionHook(CustomLogger):
                 "alias": requested_model,
                 "routed": data.get("model"),
             }
+            if auto is not None:
+                context["auto_tier"], context["auto_rule"] = auto
             call_id = data.get("litellm_call_id")
             if isinstance(call_id, str) and call_id:
                 self._remember(call_id, context)

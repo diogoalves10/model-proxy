@@ -24,7 +24,7 @@ Off-peak: DeepSeek costs double at peak, Mon-Fri 01:00-04:00 and 06:00-10:00 UTC
 |---|---|
 | `profiles.yaml` | source of truth: models, aliases and profiles |
 | `scripts/build_config.py` | generates `config.yaml` and `routing.json` (both out of git) |
-| `opencode_session.py`, `routing.py`, `tools_log.py`, `calls_log.py` | proxy hook: session header, off-peak swap, tools log, calls log (`logs\calls.jsonl`) |
+| `opencode_session.py`, `routing.py`, `tools_log.py`, `calls_log.py`, `auto_route.py` | proxy hook: session header, off-peak swap, tools log, calls log (`logs\calls.jsonl`), rule-based `auto` routing |
 | `scripts/` | start, profile switch, smoke test, quota, autostart, `claude-gw.ps1` |
 | `tests/` | `.venv\Scripts\python -m unittest discover -s tests` |
 | `clients/claude-code/` | Claude Code settings; copy `settings-opencode.example.json` to `settings-opencode.json` and put in the master key |
@@ -120,7 +120,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 - `base_url`: `http://127.0.0.1:4000/v1`
 - `api_key`: the value of `LITELLM_MASTER_KEY`
-- `model`: an alias (`planner`, `executor`, `fast` or `trivial`)
+- `model`: an alias (`planner`, `executor`, `fast` or `trivial`) or `auto` (see "Letting the proxy choose: `auto`")
 
 OpenAI SDK:
 
@@ -172,12 +172,40 @@ Example answer, shortened to two aliases:
 ```json
 {"version": 1, "profile": "go", "aliases": {
   "executor": {"model": "deepseek-v4.1-flash", "fallbacks": ["step-5", "minimax-m4"], "offpeak": true, "use": "writing code"},
+  "auto": {"model": null, "fallbacks": [], "offpeak": false, "use": "proxy picks the tier per request (planner, executor, fast, trivial)", "routes_to": ["planner", "executor", "fast", "trivial"]},
   "planner": {"model": "kimi-k3.1-pro", "fallbacks": ["glm-5.4"], "offpeak": false, "use": "planning"}}}
 ```
 
 `model` is the first catalog model of the active chain, `fallbacks` the rest of that chain in the configured order, and `offpeak` is true while the off-peak swap is active for that alias. `use` is a short text saying what the alias is for. Fallbacks are the configured order: this does not tell which model really answered a past call (that is `logs/calls.jsonl`).
 
+The `auto` alias has no single model: `model` is `null`, `fallbacks` is empty, `offpeak` is false and `routes_to` lists the tiers it can pick between per request (see above).
+
 Models called by exact name are not listed. An empty `aliases` means `routing.json` is old: run `.\scripts\switch.ps1`.
+
+## Letting the proxy choose: `auto`
+
+A client can ask for model `auto` and the proxy picks the tier itself. It is opt-in: the existing aliases keep their behaviour, and nothing changes unless a request says `auto`. The rules live in the `auto_route` block of `profiles.yaml` (thresholds and word lists in English and Portuguese) and run in the hook (`auto_route.py`, the off-peak swap then applies to the chosen tier, so `auto` can end in `executor@offpeak`). Any failure falls back to `executor`, never to an error.
+
+Do not confuse the `auto` alias with the `auto` profile: the alias is a model name a client asks for; the profile is which `auto_order` entry is active (see "Switching models").
+
+The rules, in order, run over the last real user message, the tools and the estimated size (characters / 4, media blocks count 1500 tokens):
+
+| Order | Signal | Tier |
+|---|---|---|
+| 1 | background call (title, summary, commit message) | `trivial`; `fast` when the context is large |
+| 2 | estimated context at or above `planner_context_tokens` | `planner` |
+| 3 | tool-loop continuation of a conversation already decided | the tier already chosen (sticky) |
+| 4 | subagent (by header or system text) | `planner` for the planning subagent, `executor` for an editing one, else `fast` |
+| 5 | plan mode on (marker in system/reminder text of the current turn) | `planner` |
+| 6 | wording intent of the last message is plan ("plan how to...", "plano...") | `planner` |
+| 7 | only read-only tools, at least one file reader | `planner` (it cannot edit) |
+| 8 | wording intent is edit ("fix...", "corrige...") | `executor` |
+| 9 | wording intent trivial/search in a small context | `trivial` / `fast` |
+| 10 | otherwise (including "ok, go on") | `executor` |
+
+Stickiness: while a conversation continues a tool loop the tier stays fixed (a model change mid-loop loses the prompt cache); a new user message may change it. Decisions are logged without message content: `[auto] auto -> planner (rule: plan_words)` in the proxy log, and `auto_tier` / `auto_rule` in each `logs/calls.jsonl` record, so the picks can be audited offline. To change the rules, edit the `auto_route` block in `profiles.yaml` and run `.\scripts\switch.ps1`.
+
+Limits: the rules are heuristics, not measurements; they have not been scored against real traffic yet. When in doubt they pick `executor`.
 
 ## Variables claude-gw.ps1 sets
 
@@ -208,4 +236,4 @@ It also removes `ANTHROPIC_API_KEY` and `OPENCODE_API_KEY` from the process. An 
 
 ## Next steps
 
-See Phase 2 in [docs/history/PLAN.md](docs/history/PLAN.md#phase-2--automatic-model-selection). Phase 2 is not implemented yet.
+See Phase 2 in [docs/history/PLAN.md](docs/history/PLAN.md#phase-2--automatic-model-selection). Rule-based routing (`auto`) exists; the rest of Phase 2 does not.

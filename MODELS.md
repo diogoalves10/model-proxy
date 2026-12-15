@@ -28,6 +28,8 @@ The table below is the permanent policy (`go` profile in `profiles.yaml`); the s
 | `fast` | `muse-ember` -> `deepseek-v4.1-flash` -> `minimax-m3.1-flash` |
 | `trivial` | `muse-ember` -> `hy4-flash` -> `gpt-6-luna` |
 
+A client may also ask for the `auto` alias and let the proxy pick the tier per request (see README, "Letting the proxy choose: `auto`"). It is opt-in and rule-based, not measured against real traffic yet; when in doubt it picks `executor`. The `auto` alias is a model name, not the `auto` profile.
+
 ### Extra provider: Meta Model API
 
 | Alias | Model | Provider | Notes |

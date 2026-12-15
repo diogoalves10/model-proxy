@@ -5,6 +5,9 @@ alias the client asked for, where it was routed (@offpeak), the deployment that
 answered, fallbacks, latency, tokens and errors. External tooling can join these
 records to OpenCode sessions by `session` (the `x-opencode-session` id).
 
+For an `auto` call the record also carries `auto_tier` and `auto_rule` (the
+tier and rule `auto_route.py` picked); other records omit them.
+
 Only metadata is logged: never message content, headers or keys.
 Rotation: at 10 MB the file becomes calls.jsonl.1 (one backup, overwritten).
 """
@@ -65,6 +68,13 @@ def build_record(
     info = payload.get("error_information") or {}
     hidden = payload.get("hidden_params") or {}
     model_group = payload.get("model_group")
+    # `fallback` marks "the requested alias was not the answering group". For
+    # an `auto` call the request itself is rewritten to a tier by the hook, so
+    # compare against the routed tier instead of the alias.
+    if context.get("alias") == "auto":
+        compare = context.get("routed")
+    else:
+        compare = context.get("alias")
     record: dict[str, Any] = {
         "start": _iso(start_time if start_time is not None else payload.get("startTime")),
         "end": _iso(end_time if end_time is not None else payload.get("endTime")),
@@ -82,7 +92,9 @@ def build_record(
         "call_id": payload.get("litellm_call_id"),
         "trace_id": payload.get("trace_id"),
         "offpeak": any(isinstance(v, str) and v.endswith("@offpeak") for v in (context.get("routed"), model_group)),
-        "fallback": bool(model_group and context.get("alias") and model_group != context["alias"]),
+        "fallback": bool(model_group and compare and model_group != compare),
+        "auto_tier": context.get("auto_tier"),
+        "auto_rule": context.get("auto_rule"),
         "error_class": info.get("error_class") or (type(error).__name__ if error is not None else None),
         "error": short_error(info.get("error_message") or payload.get("error_str") or error),
         "model_id": payload.get("model_id"),

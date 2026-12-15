@@ -9,12 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `auto` alias: a client that asks for model `auto` gets the tier picked by
+  rules (`auto_route.py`, configured by the `auto_route` block in
+  `profiles.yaml`: background calls, context size, sticky tool loops,
+  subagents, plan mode, read-only tools, English/Portuguese wording; doubt
+  goes to `executor`). Opt-in: the tier aliases keep their behaviour. The
+  hook resolves `auto` before the off-peak swap, logs
+  `[auto] auto -> <tier> (rule: ...)` without message content, and records
+  `auto_tier`/`auto_rule` in `logs/calls.jsonl`. Removing the `auto_route`
+  block removes `auto` everywhere. The `auto` alias (model name) is not the
+  `auto` profile.
 - `GET /model-proxy/aliases`: answers (same LiteLLM authentication as the
   other proxy routes) which real model is behind each alias right now, after
   the off-peak swap (`model`, `fallbacks`, `offpeak`, `use`), plus the active
   profile. Catalog names only. `scripts/build_config.py` writes the data to
   `routing.json`; an old `routing.json` without it answers 200 with an empty
-  `aliases`.
+  `aliases`. The `auto` entry has `model: null`, empty `fallbacks`,
+  `offpeak: false` and `routes_to`.
 
 ### Changed
 
@@ -22,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `@offpeak` groups now carry the same context-window fallback as their base
+  alias (`executor@offpeak` -> `planner`; `claude-sonnet-5-5@offpeak` ->
+  `claude-opus-5-5`), so a context overflow there has somewhere to go.
 - `hy4-flash` no longer forwards `reasoning_effort`: the upstream answered
   400 on it. `drop_params` now strips the parameter for that model.
 

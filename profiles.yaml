@@ -76,3 +76,247 @@ claude_aliases:
 # Context overflow: move to another tier
 context_window_fallbacks:
   executor: planner
+
+# --- auto alias: rule-based choice of tier (auto_route.py) ----------------------
+# Opt-in: only requests that ask for model "auto" use this block. Thresholds are
+# in ESTIMATED tokens (characters / 4, media blocks count 1500). The planner
+# costs about twice as much per token and every executor model has a ~1M-token
+# window that already includes the output, so only a truly huge conversation
+# goes to the planner upfront; long conversations stay on executor so the
+# cached prefix stays worth more than the cheaper tier would save.
+auto_route:
+  planner_context_tokens: 800000
+  small_context_tokens: 20000
+
+  # Background calls (titles, summaries, commit messages): no tools and a
+  # recognisable system text, or a recognisable first user text.
+  background:
+    system_phrases:
+      - "You are a title generator"
+      - "You are a summarizer"
+      - "Your task is to create a detailed summary"
+      - "Generate a commit message"
+      - "You are an expert at writing commit messages"
+    user_phrases:
+      - "Generate a title for this conversation"
+      - "CRITICAL: Respond with TEXT ONLY"
+      - "Your task is to create a detailed summary"
+      - "Write a commit message"
+      - "Generate a commit message"
+
+  # Synthetic continuations OpenCode injects to keep a tool loop going; these are
+  # never the real user request, so the last real user message stays in charge.
+  loop_phrases:
+    - "Summarize the task tool output above and continue with your task."
+    - "Continue if you have next steps"
+    - "Resume o trabalho a partir da saída"
+
+  # Plan mode markers, searched only in system text and <system-reminder> blocks
+  # of the current turn, never in tool results or the user's own words. The
+  # later marker wins, so "no longer in plan mode" can turn it back off.
+  plan_mode:
+    "on":
+      - "Plan mode ACTIVE"
+      - "Plan mode is active"
+      - "Plan mode still active"
+      - "modo plano ativo"
+    "off":
+      - "changed from plan to build"
+      - "Exited Plan Mode"
+      - "Plan mode is no longer active"
+      - "Plan mode desactivated"
+      - " saiu do modo plano"
+
+  # A subagent: any of these headers, or a system block saying so. Only these
+  # configured headers make the sticky memory per-agent, because main agent and
+  # subagents can share one session id; unrelated headers (User-Agent, ...)
+  # never do.
+  subagent:
+    headers:
+      - x-parent-session-id
+      - x-opencode-parent-session-id
+      - x-claude-code-agent-id
+      - x-claude-code-parent-agent-id
+    system_phrases:
+      - "You are a file search specialist"
+      - "You are an agent for Claude Code"
+      - "You are a file search specialist for Claude Code"
+      - "You are a software architect and planning specialist"
+    # The architect/planning subagent plans; everything else reads or edits.
+    planner_phrases:
+      - "You are a software architect and planning specialist"
+      - "You are a software architect and planning specialist for Claude Code"
+
+  tools:
+    # Read-only agents (all tools known and in this list, at least one file
+    # reader): they cannot edit, so they are planning or reviewing.
+    read_only: [read, grep, glob, ls, webfetch, websearch]
+    read_files: [read, ls]
+    # Subagent edits go to executor straight away.
+    edit: [edit, write, multiedit, notebookedit, bash]
+
+  # Word lists for the intent of the last real user message. Precision over
+  # recall: a wrong "plan" costs planner money, a miss only gives executor.
+  # Matching is whole-word, accent-folded; single words after "the/this/..."
+  # (noun_markers) or after a negation are ignored, so "the plan" and
+  # "don't fix" do not trigger. Ambiguous single words ("where", "resume")
+  # are phrased as multi-word terms instead.
+  words:
+    plan:
+      - plan
+      - design
+      - architect
+      - propose
+      - outline
+      - brainstorm
+      - "write a plan"
+      - "create a plan"
+      - "make a plan"
+      - "draw up a plan"
+      - "draft a plan"
+      - "come up with a plan"
+      - "review the plan"
+      - "review this plan"
+      - "write a design"
+      - "how should"
+      - "what is the best way"
+      - "what's the best way"
+      - "best approach"
+      - "trade-offs"
+      - "pros and cons"
+      - planeia
+      - planear
+      - planeie
+      - planeje
+      - plano
+      - "faz um plano"
+      - "cria um plano"
+      - "escreve um plano"
+      - "reve o plano"
+      - "propoe"
+      - "desenha"
+      - "como devo"
+      - "como devemos"
+      - "qual a melhor forma"
+      - "qual e a melhor forma"
+      - "melhor abordagem"
+    edit:
+      - fix
+      - implement
+      - add
+      - change
+      - update
+      - write
+      - create
+      - refactor
+      - rename
+      - delete
+      - replace
+      - move
+      - apply
+      - build
+      - make
+      - edit
+      - correct
+      - convert
+      - migrate
+      - "find the bug"
+      - "find out why"
+      - "find the root cause"
+      - corrige
+      - implementa
+      - adiciona
+      - altera
+      - muda
+      - atualiza
+      - escreve
+      - cria
+      - refatora
+      - renomeia
+      - remove
+      - apaga
+      - substitui
+      - aplica
+      - arranja
+      - acrescenta
+      - faz
+    search:
+      - "where is"
+      - "where are"
+      - "where do"
+      - "where does"
+      - "which file"
+      - "which files"
+      - "find all"
+      - "find where"
+      - "find the file"
+      - "find the function"
+      - "search for"
+      - "list all"
+      - "what does"
+      - "how does"
+      - explain
+      - "onde esta"
+      - "onde fica"
+      - "onde e que"
+      - "que ficheiros"
+      - "em que ficheiro"
+      - procura
+      - "encontra"
+      - "lista todos"
+      - "o que faz"
+      - "como funciona"
+      - explica
+    trivial:
+      - "commit message"
+      - "write a commit message"
+      - "generate a commit message"
+      - "suggest a title"
+      - "write a title"
+      - "generate a title"
+      - summarize
+      - summarise
+      - "write a summary of"
+      - "tl;dr"
+      - classify
+      - translate
+      - "mensagem de commit"
+      - "escreve uma mensagem de commit"
+      - "sugere um titulo"
+      - "resume o"
+      - "resume a conversa"
+      - "resume este"
+      - resumir
+      - classifica
+      - traduz
+    # Definite articles/demonstratives/possessives only: "a plan" and "um plano"
+    # must still count, so never "a"/"an"/"um"/"uma" here.
+    noun_markers:
+      - the
+      - this
+      - that
+      - o
+      - este
+      - esta
+      - esse
+      - essa
+      - aquele
+      - aquela
+      - meu
+      - minha
+    negations:
+      - "don't"
+      - "do not"
+      - "not"
+      - without
+      - "never"
+      - nao
+      - "nao facas"
+      - sem
+    # A connector word right before a plan/edit verb after a search/trivial
+    # term marks a second request ("find the bug ... and fix it").
+    connectors:
+      - and
+      - then
+      - e
+      - depois

@@ -1,4 +1,4 @@
-"""Tests for calls_log (logs/calls.jsonl records and rotation)."""
+"""Tests for calls_log (logs/calls.jsonl records and rotation), incl. the auto alias fields."""
 
 from __future__ import annotations
 
@@ -6,11 +6,18 @@ import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
+
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from calls_log import CallLogger, build_record, short_error  # noqa: E402
+
+AUTO_ROUTE = yaml.safe_load((Path(__file__).resolve().parent.parent / "profiles.yaml").read_text(encoding="utf-8"))["auto_route"]
 
 PAYLOAD = {
     "model": "deepseek-v4.1-flash",
@@ -53,6 +60,27 @@ class BuildRecordTests(unittest.TestCase):
         self.assertFalse(plain["fallback"])
         other = build_record({**PAYLOAD, "model_group": "fast"}, {"alias": "executor"}, "success")
         self.assertTrue(other["fallback"])
+
+    def test_auto_fields_and_fallback_compares_routed_tier(self) -> None:
+        # auto rewritten to executor@offpeak: the answering group matches the
+        # routed tier, so this is not a fallback, and tier/rule are recorded.
+        ctx = {"session": "s", "alias": "auto", "routed": "executor@offpeak",
+               "auto_tier": "executor", "auto_rule": "edit_words"}
+        payload = {**PAYLOAD, "model_group": "executor@offpeak"}
+        record = build_record(payload, ctx, "success")
+        self.assertEqual(record["auto_tier"], "executor")
+        self.assertEqual(record["auto_rule"], "edit_words")
+        self.assertFalse(record["fallback"])
+        self.assertTrue(record["offpeak"])
+        # answering group differs from the routed tier: real fallback
+        fell_back = build_record({**PAYLOAD, "model_group": "planner"}, ctx, "success")
+        self.assertTrue(fell_back["fallback"])
+        self.assertEqual(fell_back["auto_tier"], "executor")
+
+    def test_non_auto_records_have_no_auto_fields(self) -> None:
+        record = build_record(PAYLOAD, CONTEXT, "success")
+        self.assertNotIn("auto_tier", record)
+        self.assertNotIn("auto_rule", record)
 
     def test_failure_uses_error_information_then_exception(self) -> None:
         info = {"error_information": {"error_class": "RateLimitError", "error_message": "quota\n  reached"}}
@@ -166,7 +194,177 @@ class HookTests(unittest.TestCase):
 
         hook = opencode_session.OpencodeSessionHook()
         hook._call_logger = None  # forces a fresh logger; bad kwargs must not raise
-        asyncio.run(hook.async_log_failure_event({"standard_logging_object": "junk"}, None, object(), None))
+        # The fresh logger must never touch the real logs/calls.jsonl default.
+        fake = patch.object(opencode_session, "CallLogger")
+        with fake as factory:
+            factory.return_value.append = unittest.mock.Mock()
+            asyncio.run(hook.async_log_failure_event({"standard_logging_object": "junk"}, None, object(), None))
+            self.assertTrue(factory.called)
+            self.assertEqual(factory.call_args, unittest.mock.call())
+            self.assertTrue(factory.return_value.append.called)
+            self.assertIs(hook._call_logger, factory.return_value)
+
+    def test_auto_pre_call_resolves_before_offpeak(self) -> None:
+        import asyncio
+
+        import opencode_session
+
+        offpeak = {"profile": "test", "offpeak_aliases": ["executor"], "peak": {"days": [], "hours": []},
+                   "auto_route": AUTO_ROUTE}
+        hook = opencode_session.OpencodeSessionHook()
+        data = {
+            "model": "auto",
+            "messages": [{"role": "user", "content": "fix the login bug"}],
+            "proxy_server_request": {"headers": {"x-opencode-session": "ses_auto"}},
+        }
+        with patch.object(opencode_session, "load_routing", return_value=offpeak), redirect_stdout(StringIO()) as out:
+            result = asyncio.run(hook.async_pre_call_hook(None, None, data, "completion"))
+        # auto -> executor (edit wording) -> executor@offpeak (off-peak, empty peak window)
+        self.assertEqual(result["model"], "executor@offpeak")
+        ctx = result["metadata"][opencode_session.CONTEXT_KEY]
+        self.assertEqual(ctx["alias"], "auto")
+        self.assertEqual(ctx["routed"], "executor@offpeak")
+        self.assertEqual(ctx["auto_tier"], "executor")
+        self.assertEqual(ctx["auto_rule"], "edit_words")
+        self.assertIn("[auto] auto -> executor (rule: edit_words)", out.getvalue())
+
+    def test_auto_never_logs_message_content(self) -> None:
+        import asyncio
+
+        import opencode_session
+
+        secret = "SECRET-PT-XYZ-98765 fix the login bug"
+        hook = opencode_session.OpencodeSessionHook()
+        data = {
+            "model": "auto",
+            "messages": [{"role": "user", "content": secret}],
+            "proxy_server_request": {"headers": {"x-opencode-session": "ses_auto"}},
+        }
+        out = StringIO()
+        with patch.object(opencode_session, "load_routing", return_value={"auto_route": None}), redirect_stdout(out):
+            asyncio.run(hook.async_pre_call_hook(None, None, data, "completion"))
+        self.assertNotIn(secret, out.getvalue())
+        self.assertNotIn("SECRET-PT-XYZ-98765", out.getvalue())
+        self.assertIn("[auto] auto -> executor (rule: no_config)", out.getvalue())
+        self.assertEqual(data["model"], "executor")
+
+    def test_auto_router_error_falls_back_to_executor(self) -> None:
+        import asyncio
+
+        import opencode_session
+
+        hook = opencode_session.OpencodeSessionHook()
+        hook._auto_router = object()  # no decide(): must fall back, never raise
+        data = {
+            "model": "auto",
+            "messages": [{"role": "user", "content": "Plan how to add a cache"}],
+            "proxy_server_request": {"headers": {"x-opencode-session": "ses_err"}},
+        }
+        out = StringIO()
+        with patch.object(opencode_session, "load_routing", return_value={}), redirect_stdout(out):
+            asyncio.run(hook.async_pre_call_hook(None, None, data, "completion"))
+        self.assertEqual(data["model"], "executor")
+        text = out.getvalue()
+        self.assertIn("[auto] error (AttributeError), using executor", text)
+        self.assertNotIn("Plan how to add", text)  # only the exception type, never content
+
+    def test_offpeak_error_logs_type_only(self) -> None:
+        # Regression: the off-peak error line must print only the exception
+        # type, never the exception text (which can carry request content).
+        import asyncio
+
+        import opencode_session
+
+        hook = opencode_session.OpencodeSessionHook()
+        secret = "SECRET-PEAK-XYZ-12345"
+        data = {
+            "model": "executor",
+            "messages": [{"role": "user", "content": secret}],
+            "proxy_server_request": {"headers": {"x-opencode-session": "ses_peakerr"}},
+        }
+
+        def boom(_model, _routing):
+            raise RuntimeError(f"bad peak data {secret}")
+
+        out = StringIO()
+        with patch.object(opencode_session, "route", side_effect=boom), redirect_stdout(out):
+            asyncio.run(hook.async_pre_call_hook(None, None, data, "completion"))
+        text = out.getvalue()
+        self.assertIn("[routing] error (RuntimeError), no swap", text)
+        self.assertNotIn(secret, text)  # only the exception type, never content
+        self.assertEqual(data["model"], "executor")  # no swap, request intact
+
+    def test_auto_peak_keeps_plain_tier(self) -> None:
+        import asyncio
+        from datetime import datetime, timezone
+
+        import opencode_session
+
+        # 2026-12-10 is a Thursday; 02:00 UTC is inside the peak window.
+        peak = {"profile": "test", "offpeak_aliases": ["executor"],
+                "peak": {"days": ["thu"], "hours": [["01:00", "04:00"]]}, "auto_route": AUTO_ROUTE}
+        hook = opencode_session.OpencodeSessionHook()
+        data = {
+            "model": "auto",
+            "messages": [{"role": "user", "content": "fix the login bug"}],
+            "proxy_server_request": {"headers": {"x-opencode-session": "ses_peak"}},
+        }
+        real_route = opencode_session.route
+        fixed = datetime(2026, 12, 10, 2, 0, tzinfo=timezone.utc)
+        with patch.object(opencode_session, "load_routing", return_value=peak), \
+                patch.object(opencode_session, "route",
+                             side_effect=lambda m, r: real_route(m, r, now=fixed)), \
+                redirect_stdout(StringIO()):
+            asyncio.run(hook.async_pre_call_hook(None, None, data, "completion"))
+        self.assertEqual(data["model"], "executor")
+
+    def test_non_auto_aliases_unchanged_by_hook(self) -> None:
+        import asyncio
+
+        import opencode_session
+
+        for model in ("fast", "planner", "claude-sonnet-5-5", "muse-ember"):
+            with self.subTest(model=model):
+                hook = opencode_session.OpencodeSessionHook()
+                data = {
+                    "model": model,
+                    "messages": [{"role": "user", "content": "hi"}],
+                    "proxy_server_request": {"headers": {"x-opencode-session": "ses_plain"}},
+                }
+                with patch.object(opencode_session, "load_routing", return_value={}), redirect_stdout(StringIO()):
+                    asyncio.run(hook.async_pre_call_hook(None, None, data, "completion"))
+                self.assertEqual(data["model"], model)
+                ctx = data["metadata"][opencode_session.CONTEXT_KEY]
+                self.assertNotIn("auto_tier", ctx)
+                self.assertNotIn("auto_rule", ctx)
+
+    def test_auto_call_record_written_with_auto_fields(self) -> None:
+        import asyncio
+
+        import opencode_session
+
+        with tempfile.TemporaryDirectory() as tmp:
+            hook = opencode_session.OpencodeSessionHook()
+            hook._call_logger = CallLogger(Path(tmp) / "calls.jsonl")
+            data = {
+                "model": "auto",
+                "messages": [{"role": "user", "content": "fix the login bug"}],
+                "proxy_server_request": {"headers": {"x-opencode-session": "ses_rec"}},
+            }
+            offpeak = {"profile": "test", "offpeak_aliases": ["executor"], "peak": {"days": [], "hours": []},
+                       "auto_route": AUTO_ROUTE}
+            with patch.object(opencode_session, "load_routing", return_value=offpeak), redirect_stdout(StringIO()):
+                out = asyncio.run(hook.async_pre_call_hook(None, None, data, "completion"))
+            kwargs = {
+                "standard_logging_object": {**PAYLOAD, "model_group": "executor@offpeak"},
+                "litellm_params": {"metadata": out["metadata"]},
+            }
+            asyncio.run(hook.async_log_success_event(kwargs, None, None, None))
+            line = json.loads((Path(tmp) / "calls.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual(line["alias"], "auto")
+            self.assertEqual(line["auto_tier"], "executor")
+            self.assertEqual(line["auto_rule"], "edit_words")
+            self.assertFalse(line["fallback"])
 
 
 if __name__ == "__main__":

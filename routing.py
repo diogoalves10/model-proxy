@@ -83,6 +83,20 @@ def alias_report(routing: Any, now: datetime | None = None) -> dict[str, Any]:
                 continue
             chain = entry.get("chain")
             if not _valid_chain(chain):
+                # No chain (e.g. the `auto` alias): with a valid `routes_to`
+                # list the alias has no single model, it routes per request.
+                # Only when `chain` is absent or null: a supplied-but-malformed
+                # chain keeps the old skipped behaviour.
+                routes_to = entry.get("routes_to")
+                if entry.get("chain") is None and _valid_chain(routes_to):
+                    use = entry.get("use")
+                    aliases[name] = {
+                        "model": None,
+                        "fallbacks": [],
+                        "offpeak": False,
+                        "use": use if isinstance(use, str) else "",
+                        "routes_to": list(routes_to),
+                    }
                 continue
             try:
                 offpeak = route(name, routing, now) != name
