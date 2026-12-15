@@ -485,6 +485,17 @@ def _check_file_order(ctx: _PlanContext, spec: dict) -> tuple[bool, str]:
         return False, f"file '{first}' is not present"
     if not b_steps:
         return False, f"file '{then}' is not present"
+    if spec.get("any_first") is True:
+        # One earlier step with 'first' is enough; later ones may follow.
+        for b in b_steps:
+            if len(a_steps) == 1 and a_steps == b_steps:
+                continue
+            if not ctx.ancestors.get(b, set()) & set(a_steps):
+                return False, (
+                    f"step '{b}' touches '{then}' but depends on no earlier "
+                    f"step which touches '{first}'"
+                )
+        return True, "ok"
     sole = len(set(a_steps) | set(b_steps)) == 1
     for b in b_steps:
         for a in a_steps:

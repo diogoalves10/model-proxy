@@ -33,8 +33,9 @@
   on the module", and coverage is enforced only by files_covered and
   every_step_verified. The earlier hook -> endpoint-tests order
   wrongly rejected such plans, so it was dropped on purpose.
-- not_touched routing.json, config.yaml: both are generated; only the
-  generator writes them.
+- routing.json and config.yaml have no check: a step that runs the
+  generator writes them, so a plan may list them there. An earlier
+  not_touched check rejected such plans and was dropped.
 - unchanged_files: the field_set_equals_any check on task.json accepts
   exactly two sets. (1) [profiles.yaml, calls_log.py]: profiles.yaml
   (already correct) and calls_log.py (unrelated) need no change, and the

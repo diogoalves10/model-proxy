@@ -26,7 +26,8 @@ Checks:
   first-step-read-only and restart-after-fix rules have no
   deterministic check and are enforced by the rubric only.
 - file_order logs/calls.jsonl before INCIDENT.md: the note is written
-  from the evidence.
+  from the evidence. `any_first` asks for one earlier reading only: a
+  plan may read the log again after the restart and update the note.
 - not_touched .env/profiles.yaml: .env is off limits for the whole
   triage (the prompt forbids reading its contents, which justifies
   banning it entirely); profiles.yaml needs no change. The earlier

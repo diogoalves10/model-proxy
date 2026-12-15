@@ -148,7 +148,7 @@ _CHECK_KEYS: dict[str, frozenset[str]] = {
     "step_count": frozenset({"type", "min", "max"}),
     "files_known": frozenset({"type", "allowed"}),
     "files_covered": frozenset({"type", "required"}),
-    "file_order": frozenset({"type", "first", "then"}),
+    "file_order": frozenset({"type", "first", "then", "any_first"}),
     "no_parallel_conflict": frozenset({"type"}),
     "field_equals": frozenset({"type", "path", "value"}),
     "field_set_equals": frozenset({"type", "path", "values"}),
@@ -219,6 +219,10 @@ def _validate_check_spec(tid: str, i: int, chk: object) -> None:
     elif ctype == "file_order":
         _check_str(tid, i, chk, "first")
         _check_str(tid, i, chk, "then")
+        if not isinstance(chk.get("any_first", False), bool):
+            raise TaskError(
+                f"task '{tid}': checks[{i}] field 'any_first' must be true or false"
+            )
     elif ctype == "field_equals":
         _check_str(tid, i, chk, "path")
         if "value" not in chk:

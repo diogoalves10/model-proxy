@@ -338,6 +338,20 @@ class PlanCheckTests(unittest.TestCase):
         got = self._by_type(plan, [{"type": "file_order", "first": "a.py", "then": "b.py"}])
         self.assertFalse(got["file_order"]["ok"], got["file_order"])
 
+    def test_file_order_any_first_allows_a_later_reread(self):
+        check = {"type": "file_order", "first": "a.py", "then": "b.py"}
+        relaxed = dict(check, any_first=True)
+        plan = _plan([
+            _step("s1", ["a.py"]),
+            _step("s2", ["b.py"], ["s1"]),
+            _step("s3", ["a.py", "b.py"], ["s2"]),
+        ])
+        self.assertFalse(self._by_type(plan, [check])["file_order"]["ok"])
+        self.assertTrue(self._by_type(plan, [relaxed])["file_order"]["ok"])
+        # 'then' before any reading of 'first' still fails.
+        plan = _plan([_step("s1", ["b.py"]), _step("s2", ["a.py"], ["s1"])])
+        self.assertFalse(self._by_type(plan, [relaxed])["file_order"]["ok"])
+
     def test_no_parallel_conflict_wrong(self):
         # Independent steps sharing a file fail; dependent ones pass.
         plan = _plan([_step("s1", ["a.py"]), _step("s2", ["a.py"])])
@@ -522,6 +536,13 @@ class PlanAliasEndpointRealTaskTests(unittest.TestCase):
     def test_reference_plan_passes_all_checks(self):
         spec, reference, _bad = self._spec_and_plans()
         self._assert_all_ok(spec, reference, "reference")
+
+    def test_generated_files_in_the_generator_step_pass(self):
+        spec, reference, _bad = self._spec_and_plans()
+        plan = copy.deepcopy(reference)
+        step = next(s for s in plan["steps"] if s["id"] == "generator")
+        step["files"] += ["routing.json", "config.yaml"]
+        self._assert_all_ok(spec, plan, "generated-files-listed")
 
     def test_changelog_listed_unchanged_variant_passes(self):
         spec, reference, _bad = self._spec_and_plans()

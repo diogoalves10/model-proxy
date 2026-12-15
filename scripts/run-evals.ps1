@@ -7,6 +7,9 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . "$PSScriptRoot\_env.ps1"
 
+# PowerShell turns an unquoted a,b into an array: join it again for run.py.
+$runArgs = @($args | ForEach-Object { if ($_ -is [array]) { $_ -join ',' } else { "$_" } })
+
 $saved = @{}
 $code = 1
 $needEnv = $args -notcontains '--dry-run'
@@ -38,7 +41,7 @@ try {
         }
     }
     if ((-not $needEnv) -or (Test-Path -LiteralPath $envPath)) {
-        & (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'evals\run.py') @args
+        & (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'evals\run.py') @runArgs
         $code = $LASTEXITCODE
     }
 } finally {

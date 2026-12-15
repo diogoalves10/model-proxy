@@ -1,10 +1,15 @@
 """Hidden tests for the timeout rename: one method per rule."""
+import re
 import unittest
+from pathlib import Path
 
+import docs_table
 from cli import effective_timeout, parse_args
 from config_loader import load_settings
 from docs_table import SETTINGS_TABLE
 from http_client import Client
+
+LEGACY_WORDS = re.compile(r"legacy|\bold(er)?\b|deprecated|former|previous|renamed", re.I)
 
 
 class TestLoader(unittest.TestCase):
@@ -73,14 +78,14 @@ class TestDocs(unittest.TestCase):
         self.assertIn("timeout_ms", names)
         row = next(r for r in SETTINGS_TABLE if r[0] == "timeout_ms")
         self.assertIn("milliseconds", row[1].lower())
-        timeout_row = [r for r in SETTINGS_TABLE if r[0] == "timeout_ms"][0]
-        self.assertTrue("legacy" in timeout_row[1].lower()
-                        or "old" in timeout_row[1].lower()
-                        or "request_timeout" in timeout_row[1].lower())
+        # The prompt asks for a mention of the legacy conversion and leaves
+        # its place open: the timeout_ms row, a row of its own or a comment.
+        source = Path(docs_table.__file__).read_text(encoding="utf-8")
+        self.assertTrue(LEGACY_WORDS.search(source) or "request_timeout" in source)
         current = [r for r in SETTINGS_TABLE if r[0] == "request_timeout"]
-        # At most a single legacy note row, and it must say legacy/old.
+        # At most a single legacy note row, and it must say so.
         for legacy_row in current:
-            self.assertTrue("legacy" in legacy_row[1].lower() or "old" in legacy_row[1].lower())
+            self.assertRegex(legacy_row[1], LEGACY_WORDS)
 
 
 if __name__ == "__main__":
