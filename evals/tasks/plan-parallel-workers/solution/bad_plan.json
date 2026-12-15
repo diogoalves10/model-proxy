@@ -1,0 +1,34 @@
+{
+  "steps": [
+    {
+      "id": "all-tier",
+      "title": "Do the whole tier change in one step",
+      "files": ["profiles_data.py", "validate.py", "builder.py"],
+      "depends_on": [],
+      "verify": "the generator runs"
+    },
+    {
+      "id": "describe-first",
+      "title": "Summarise before building",
+      "files": ["describe.py"],
+      "depends_on": [],
+      "verify": "the summary prints"
+    },
+    {
+      "id": "rename-all",
+      "title": "Rename everywhere at once",
+      "files": ["protocol.py", "handler.py", "sender.py"],
+      "depends_on": [],
+      "verify": "grep finds the new name"
+    },
+    {
+      "id": "changelog",
+      "title": "Changelog entry",
+      "files": ["CHANGELOG.md"],
+      "depends_on": ["all-tier"],
+      "verify": "entry written"
+    }
+  ],
+  "workers": 1,
+  "unchanged_files": ["profiles.yaml"]
+}

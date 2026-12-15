@@ -1,0 +1,9 @@
+{
+  "id": "code-peak-window",
+  "kind": "code",
+  "category": "execution",
+  "title": "Fix the peak-window check",
+  "source": "model-proxy routing.py is_peak",
+  "answer_file": "peak.py",
+  "prompt": "Fix is_peak(peak, now) in peak.py. The config `peak` is a dict with \"days\" (a list of lowercase three-letter day names \"mon\"..\"sun\") and \"hours\" (a list of [start, end] pairs of \"HH:MM\" strings). Rules:\n- A naive `now` is already UTC; an aware `now` must be converted to UTC first (weekday and time of day are always read in UTC).\n- A normal window (start < end) is [start, end): the start is included, the end is excluded.\n- A window with end < start crosses midnight (for example \"22:00\" to \"02:00\"). It belongs to the day it starts: it covers [start, 24:00) on a listed day and [00:00, end) on the following day. For example, with days [\"fri\"] and hours [[\"22:00\", \"02:00\"]]: Friday 23:00 is peak, Saturday 01:00 is peak (it belongs to Friday's window), Saturday 02:00 is not peak, and Sunday 01:00 is not peak (it would belong to Saturday's window, and Saturday is not listed). A window whose end equals its start is empty and never matches.\n- Malformed or missing config means NOT peak (return False), and the function must never raise: missing or empty days, missing or empty hours, wrong types (days/hours not lists, a window that is not a pair, non-string times), unknown day names, and bad time strings (not exactly HH:MM with hours 00-23 and minutes 00-59). A `now` that is not a datetime is also not peak.\nKeep the signature is_peak(peak, now=None) and the DAYS constant. You may restructure the internals freely."
+}

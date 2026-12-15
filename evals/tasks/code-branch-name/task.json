@@ -1,0 +1,9 @@
+{
+  "id": "code-branch-name",
+  "kind": "code",
+  "category": "execution",
+  "title": "Validate a git branch name and folder name",
+  "source": "opencode-vscode worktrees.ts validateBranchName + worktreeFolderName",
+  "answer_file": "branchname.py",
+  "prompt": "Write two functions in branchname.py.\n\nvalidate_branch_name(raw, existing=()) -> (ok, reason_code, branch):\n- branch is raw trimmed when raw is a string, else an empty string (non-string input behaves as empty). ok is a bool; reason_code is an empty string when ok, else exactly one of the codes below. Checks run in this exact precedence order; the first match wins:\n1. empty - branch is empty after trimming.\n2. space_or_control - branch contains whitespace or a control character (code point below 0x20, or 0x7F).\n3. leading_dash - branch starts with a dash.\n4. slash_edge - branch starts or ends with a slash.\n5. double_dot - branch contains two consecutive dots.\n6. at_brace - branch contains @ followed by {.\n7. trailing_dot - branch ends with a dot.\n8. lock_suffix - branch ends with .lock.\n9. double_slash - branch contains two consecutive slashes.\n10. dot_component - some component (the text between slash separators) starts with a dot.\n11. bad_char - branch contains any of: tilde, caret, colon, question mark, asterisk, open bracket, backslash.\n12. exists - existing (an iterable of strings) contains branch exactly (case-sensitive).\n- When none match: (True, empty reason_code, branch).\n\nworktree_folder_name(branch) -> str:\n- Replace every slash and every backslash with a dash.\n- Replace every character in the set < > : quote | ? * and every control character (below 0x20, or 0x7F) with a dash.\n- Strip trailing dot and space characters (repeatedly, any mix).\n- If the result is empty, return worktree.\nKeep both function names. Anything else in the file is up to you."
+}

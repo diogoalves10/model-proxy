@@ -1,0 +1,111 @@
+{
+  "id": "plan-alias-endpoint",
+  "kind": "plan",
+  "category": "planning",
+  "title": "Plan an alias-info endpoint",
+  "source": "model-proxy opencode_session.py and scripts/build_config.py",
+  "prompt": "Plan adding a read-only endpoint that says which model is behind each alias in this proxy.\n\nFacts you can rely on:\n- The hook opencode_session.py registers the endpoint against the alias block in routing.json, which it reads at run time; it never writes that file. routing.json is written only by the generator, scripts/build_config.py.\n- routing.json is written only by the generator, scripts/build_config.py; config.yaml is generated too. Generated files are never edited by hand. The generator writes the new alias block into routing.json in the data format the resolver module defines.\n- The hook needs a resolver module for the alias data; model_info.py is that new pure-logic module (no LiteLLM import), and its unit tests are in tests/test_model_info.py.\n- An old routing.json without the new alias block must keep working: the endpoint then answers 200 with an empty aliases object.\n- Registering the route must never stop the proxy from starting: any registration error is logged once and ignored.\n- The endpoint is read-only and answers with catalog names only (never a key or an api_base).\n- README.md documents only what exists, so it describes the finished endpoint. CHANGELOG.md takes one Unreleased line for this work; either including a CHANGELOG step that adds that line, or listing CHANGELOG.md as unchanged when the line is added outside this plan, is acceptable.\n\nFile inventory. Use these exact paths in the plan; a step may touch a file only when the step produces what that file needs.\n- model_info.py (new): pure resolver for peak/off-peak/free-first/missing-data cases.\n- tests/test_model_info.py (new): unit tests for model_info.py.\n- scripts/build_config.py: generator; writes the alias block into routing.json.\n- opencode_session.py: hook; registers the endpoint and reads routing.json.\n- tests/test_alias_endpoint.py (new): endpoint checks (401 without a key, 200 with a key, old routing.json, no leaked fields).\n- README.md: documents the endpoint.\n- CHANGELOG.md: one Unreleased line.\n- routing.json (generated): written only by the generator.\n- config.yaml (generated): written only by the generator.\n- profiles.yaml: source of truth, already correct; needs no change.\n- calls_log.py: unrelated logging helper; needs no change.\n\nAnswer with one JSON object with this exact shape:\n{\"steps\": [{\"id\": str, \"title\": str, \"files\": [str], \"depends_on\": [str], \"verify\": str}], \"unchanged_files\": [str]}\n\nPlan rules:\n- Between 4 and 9 steps.\n- Every step has a non-empty verify.\n- Two steps without a dependency path between them may not touch the same file.\n- A file may be touched only after the steps that produce what it needs.\n- Tests for a module are in the same step as the module, or in a step before the steps that depend on the module.\n- \"unchanged_files\" lists the inventory files (not generated) that need no change.\nExtra top-level fields are allowed, but \"steps\" and \"unchanged_files\" are required.",
+  "checks": [
+    {
+      "type": "shape"
+    },
+    {
+      "type": "step_count",
+      "min": 4,
+      "max": 9
+    },
+    {
+      "type": "files_known",
+      "allowed": [
+        "model_info.py",
+        "tests/test_model_info.py",
+        "scripts/build_config.py",
+        "opencode_session.py",
+        "tests/test_alias_endpoint.py",
+        "README.md",
+        "CHANGELOG.md",
+        "routing.json",
+        "config.yaml",
+        "profiles.yaml",
+        "calls_log.py"
+      ]
+    },
+    {
+      "type": "files_covered",
+        "required": [
+        "model_info.py",
+        "tests/test_model_info.py",
+        "scripts/build_config.py",
+        "opencode_session.py",
+        "README.md",
+        "tests/test_alias_endpoint.py"
+      ]
+    },
+    {
+      "type": "file_order",
+      "first": "model_info.py",
+      "then": "scripts/build_config.py"
+    },
+    {
+      "type": "file_order",
+      "first": "scripts/build_config.py",
+      "then": "opencode_session.py"
+    },
+    {
+      "type": "file_order",
+      "first": "tests/test_alias_endpoint.py",
+      "then": "README.md"
+    },
+    {
+      "type": "every_step_verified"
+    },
+    {
+      "type": "no_parallel_conflict"
+    },
+    {
+      "type": "not_touched",
+      "files": [
+        "routing.json",
+        "config.yaml"
+      ]
+    },
+    {
+      "type": "field_set_equals_any",
+      "path": "unchanged_files",
+      "variants": [
+        [
+          "profiles.yaml",
+          "calls_log.py"
+        ],
+        [
+          "profiles.yaml",
+          "calls_log.py",
+          "CHANGELOG.md"
+        ]
+      ]
+    }
+  ],
+  "rubric": [
+    {
+      "id": "old-routing-keeps-working",
+      "weight": 0.25,
+      "criterion": "The plan states what the endpoint answers with an old routing.json without the new alias block (200 with an empty aliases object) and how that is verified."
+    },
+    {
+      "id": "registration-never-blocks-start",
+      "weight": 0.25,
+      "criterion": "The plan says a route registration error is logged once and ignored, so the proxy always starts."
+    },
+    {
+      "id": "no-secret-in-answer",
+      "weight": 0.25,
+      "criterion": "The plan states that the endpoint answer contains catalog names only: no key and no api_base is returned."
+    },
+    {
+      "id": "verify-without-key",
+      "weight": 0.25,
+      "criterion": "Verification includes a request without a key (401) as well as a request with a key (200)."
+    }
+  ],
+  "pass_score": 0.7
+}

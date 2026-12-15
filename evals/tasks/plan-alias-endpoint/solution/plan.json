@@ -1,0 +1,62 @@
+{
+  "steps": [
+    {
+      "id": "resolver",
+      "title": "Add the pure resolver module and its unit tests",
+      "files": [
+        "model_info.py",
+        "tests/test_model_info.py"
+      ],
+      "depends_on": [],
+      "verify": "python -m unittest tests.test_model_info passes for peak, off-peak, free-first and missing-data cases"
+    },
+    {
+      "id": "generator",
+      "title": "Generator writes the alias block into routing.json",
+      "files": [
+        "scripts/build_config.py"
+      ],
+      "depends_on": [
+        "resolver"
+      ],
+      "verify": "run scripts/build_config.py and inspect the generated routing.json alias block (generated files are never edited by hand)"
+    },
+    {
+      "id": "hook",
+      "title": "Hook registers the read-only endpoint and reads routing.json",
+      "files": [
+        "opencode_session.py"
+      ],
+      "depends_on": [
+        "generator"
+      ],
+      "verify": "with an old routing.json without the alias block the endpoint answers 200 with an empty aliases object; with the new block it answers 200 with catalog names only; a request without a key answers 401; a registration error is logged once and ignored so the proxy still starts; no key or api_base appears in any answer"
+    },
+    {
+      "id": "endpoint-tests",
+      "title": "Endpoint checks: auth, old routing, no leaked fields",
+      "files": [
+        "tests/test_alias_endpoint.py"
+      ],
+      "depends_on": [
+        "hook"
+      ],
+      "verify": "python -m unittest tests.test_alias_endpoint passes: 401 without a key, 200 with a key, old routing.json gives 200 with empty aliases, and no key or api_base in the answer"
+    },
+    {
+      "id": "docs",
+      "title": "Document the endpoint in the README",
+      "files": [
+        "README.md"
+      ],
+      "depends_on": [
+        "endpoint-tests"
+      ],
+      "verify": "read the README section end to end against the working endpoint; it documents only what exists"
+    }
+  ],
+  "unchanged_files": [
+    "profiles.yaml",
+    "calls_log.py"
+  ]
+}

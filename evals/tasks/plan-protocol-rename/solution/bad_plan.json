@@ -1,0 +1,26 @@
+{
+  "steps": [
+    {
+      "id": "rename-sender-first",
+      "title": "Rename the webview sender to the new name right away",
+      "files": ["src/webview/chatView.ts"],
+      "depends_on": [],
+      "verify": "the webview compiles"
+    },
+    {
+      "id": "protocol-both",
+      "title": "Rename in both protocol copies and the host handler",
+      "files": ["src/protocol/host.ts", "src/protocol/webview.ts", "src/host/chatView.ts"],
+      "depends_on": ["rename-sender-first"],
+      "verify": "start the extension and open a panel"
+    },
+    {
+      "id": "docs",
+      "title": "Document the new name",
+      "files": ["README.md"],
+      "depends_on": ["protocol-both"],
+      "verify": "read the README"
+    }
+  ],
+  "unchanged_files": ["package.json"]
+}

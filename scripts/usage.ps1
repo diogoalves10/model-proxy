@@ -5,7 +5,7 @@ param([switch]$Raw)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . "$PSScriptRoot\_env.ps1"
-Import-DotEnv -Path (Join-Path $root '.env')
+Import-DotEnv -Path (Resolve-DotEnvPath -Root $root)
 
 $headers = @{ Authorization = "Bearer $env:OPENCODE_API_KEY" }
 try {

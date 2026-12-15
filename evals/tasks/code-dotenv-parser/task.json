@@ -1,0 +1,9 @@
+{
+  "id": "code-dotenv-parser",
+  "kind": "code",
+  "category": "execution",
+  "title": "Parse a .env file into a dict",
+  "source": "model-proxy scripts/_env.ps1 Import-DotEnv",
+  "answer_file": "dotenv_parser.py",
+  "prompt": "Write parse_dotenv(text) -> dict in dotenv_parser.py: parse .env file content into a name -> value dict of strings. Rules:\n- Lines are split on LF, CRLF or CR. A leading UTF-8 BOM (U+FEFF) at the very start of the text is ignored.\n- Trim each line. Blank lines and lines whose first non-space character is \"#\" (comments) are ignored.\n- A line without \"=\" is ignored. The name is everything before the FIRST \"=\", trimmed; the value is everything after it, trimmed. Lines whose trimmed name is empty are ignored.\n- An optional \"export \" prefix before the name is dropped: \"export FOO=bar\" sets FOO. The prefix is the word export followed by at least one space; \"exportFOO=bar\" keeps its full name.\n- If the same name appears twice, the LAST occurrence wins.\n- A \"#\" inside a value is kept as data: FOO=a#b gives \"a#b\", and FOO=a # b gives \"a # b\". There are no inline comments.\n- If the trimmed value is at least two characters long and starts and ends with the same quote character (single or double), remove exactly one layer of those quotes. Quotes anywhere else, or mismatched quotes, are kept. No escape processing happens inside or outside quotes: backslash sequences stay literal.\n- Names are kept exactly as written (case preserved, no validation beyond non-empty after trimming).\nKeep the function name parse_dotenv. Anything else in the file is up to you."
+}

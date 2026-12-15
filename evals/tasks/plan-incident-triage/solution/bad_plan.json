@@ -1,0 +1,27 @@
+{
+  "steps": [
+    {
+      "id": "restart-first",
+      "title": "Restart the proxy immediately",
+      "files": ["scripts/start.ps1"],
+      "depends_on": [],
+      "verify": "the proxy answers /health"
+    },
+    {
+      "id": "edit-env",
+      "title": "Open .env and fix the key by hand",
+      "files": [".env"],
+      "depends_on": ["restart-first"],
+      "verify": "a chat call succeeds"
+    },
+    {
+      "id": "note",
+      "title": "Write the incident note",
+      "files": ["INCIDENT.md"],
+      "depends_on": ["edit-env"],
+      "verify": "the note exists"
+    }
+  ],
+  "root_cause": "provider_down",
+  "ruled_out": ["quota_exhausted"]
+}

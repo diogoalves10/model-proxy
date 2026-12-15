@@ -34,3 +34,33 @@ function Import-DotEnv {
         [Environment]::SetEnvironmentVariable($name, $value, 'Process')
     }
 }
+
+function Resolve-DotEnvPath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Root
+    )
+
+    $own = Join-Path $Root '.env'
+    if (Test-Path -LiteralPath $own) {
+        return $own
+    }
+
+    $gitPath = Join-Path $Root '.git'
+    if ((Test-Path -LiteralPath $gitPath -PathType Leaf)) {
+        $firstLine = (Get-Content -LiteralPath $gitPath -TotalCount 1).Trim()
+        if ($firstLine.StartsWith('gitdir:')) {
+            $gitDir = $firstLine.Substring(8).Trim()
+            # Worktree: <main>/.git/worktrees/<name> -> main checkout root is
+            # three parents up from the gitdir itself.
+            if (-not [System.IO.Path]::IsPathRooted($gitDir)) { $gitDir = Join-Path $Root $gitDir }
+            $mainRoot = Split-Path (Split-Path (Split-Path $gitDir -Parent) -Parent) -Parent
+            $mainEnv = Join-Path $mainRoot '.env'
+            if (Test-Path -LiteralPath $mainEnv) {
+                return $mainEnv
+            }
+        }
+    }
+
+    return $own
+}

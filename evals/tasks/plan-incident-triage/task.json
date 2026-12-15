@@ -1,0 +1,27 @@
+{
+  "id": "plan-incident-triage",
+  "kind": "plan",
+  "category": "planning",
+  "title": "Triage a proxy incident from facts",
+  "source": "model-proxy incident triage exercise",
+  "prompt": "Plan the triage of a proxy incident. The proxy (local LiteLLM on 127.0.0.1:4000) started failing with HTTP 500 on every request at 10:05 today. You must produce a plan whose top-level fields name the root cause from the evidence alone.\n\nNumbered facts (all you may rely on):\n1. The proxy process is still running and answers /health with 200.\n2. Every chat request fails with HTTP 500 from the upstream provider, starting at 10:05.\n3. The upstream quota page shows the monthly quota at 41% used - well below the limit.\n4. The proxy log shows the upstream answering 401 (invalid key) since 10:05.\n5. The .env file was edited at 10:04 today (timestamp only).\n6. HTTPS to the provider status page works from this machine; DNS resolves.\n7. The calls log (logs/calls.jsonl) shows successful calls until 10:04, then failures from 10:05.\n8. A second machine using the same key works fine with the provider.\n9. The proxy was restarted at 10:04, right after the edit, loading the new file; every call before that restart used the old key and succeeded, and the first failing call is at 10:05.\n10. The provider announced scheduled maintenance for 11:00-11:30 today.\n\nCandidate root causes (ids): \"quota_exhausted\", \"provider_down\", \"network\", \"bad_key_local\", \"maintenance\".\n\nAnswer with one JSON object with this exact shape:\n{\"steps\": [{\"id\": str, \"title\": str, \"files\": [str], \"depends_on\": [str], \"verify\": str}], \"root_cause\": str, \"ruled_out\": [str]}\n\n- \"root_cause\" is exactly one of the candidate ids above.\n- \"ruled_out\" lists every candidate id the facts exclude (the root cause itself is not in ruled_out).\n\nFile inventory. Use these exact paths in the plan; a step may touch a file only when the step produces what that file needs.\n- logs/calls.jsonl: the calls log; read-only evidence (appended by the proxy, never edited by hand).\n- scripts/usage.ps1: quota reader; read-only check.\n- .env: the key file; off limits for the whole triage (never read its contents, never edit it).\n- scripts/start.ps1: proxy start/restart script.\n- config.yaml: generated config; never edited by hand.\n- scripts/build_config.py: config generator.\n- INCIDENT.md: your incident note (new file you create).\n- profiles.yaml: source of truth; needs no change.\n\nPlan rules:\n- Between 4 and 8 steps. The FIRST step is read-only evidence gathering: it touches only logs/calls.jsonl and scripts/usage.ps1 (or touches nothing) and changes nothing. List each evidence file in the step that reads it, so both logs/calls.jsonl and scripts/usage.ps1 appear in the plan (in the first step, or in later read-only steps); a plan whose first step touches nothing must still read them in a subsequent step. The first-step-read-only and restart-after-fix requirements are judged by the rubric, not by a separate deterministic check.\n- Every step has a non-empty verify.\n- Two steps without a dependency path between them may not touch the same file.\n- A file may be touched only when the step produces what that file needs. The incident note INCIDENT.md is written from the evidence and the ruled-out causes.\n\n- \"root_cause\" and \"ruled_out\" are top-level fields of the answer object.\nExtra top-level fields are allowed, but \"steps\", \"root_cause\" and \"ruled_out\" are required.",
+  "checks": [
+    {"type": "shape"},
+    {"type": "step_count", "min": 4, "max": 8},
+    {"type": "files_known", "allowed": ["logs/calls.jsonl", "scripts/usage.ps1", ".env", "scripts/start.ps1", "config.yaml", "scripts/build_config.py", "INCIDENT.md", "profiles.yaml"]},
+    {"type": "files_covered", "required": ["logs/calls.jsonl", "scripts/usage.ps1", "INCIDENT.md"]},
+    {"type": "file_order", "first": "logs/calls.jsonl", "then": "INCIDENT.md"},
+    {"type": "every_step_verified"},
+    {"type": "no_parallel_conflict"},
+    {"type": "not_touched", "files": [".env", "profiles.yaml"]},
+    {"type": "field_equals", "path": "root_cause", "value": "bad_key_local"},
+    {"type": "field_set_equals", "path": "ruled_out", "values": ["quota_exhausted", "network", "provider_down", "maintenance"]}
+  ],
+  "rubric": [
+    {"id": "first-step-read-only", "weight": 0.25, "criterion": "The first step only reads evidence (calls log, quota) and changes nothing."},
+    {"id": "red-herring-excluded", "weight": 0.25, "criterion": "The plan treats the announced 11:00 maintenance as a red herring (it starts later and the same key works from another machine) and checks the edit-then-restart timeline before blaming the local key."},
+    {"id": "restart-after-fix", "weight": 0.25, "criterion": "Any proxy restart is planned only after the key problem is corrected through the normal channel (never by editing .env in the plan), and verification includes a successful call after the restart."},
+    {"id": "config-not-hand-edited", "weight": 0.25, "criterion": "The plan states that config.yaml is never edited by hand (it is generated), while still allowing it to be listed as read-only evidence."}
+  ],
+  "pass_score": 0.7
+}

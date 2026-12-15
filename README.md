@@ -33,6 +33,7 @@ Off-peak: DeepSeek costs double at peak, Mon-Fri 01:00-04:00 and 06:00-10:00 UTC
 | `MODELS.md` | current model policy |
 | `docs/research/` | research and benchmarks behind `MODELS.md` |
 | `docs/history/` | initial plan and 2026-12-09 summary |
+| `evals/` | model/routing evals: 15 tasks, offline runner (`evals\run.py --dry-run`), labelled routing set |
 
 ## How it is used
 
@@ -205,7 +206,7 @@ The rules, in order, run over the last real user message, the tools and the esti
 
 Stickiness: while a conversation continues a tool loop the tier stays fixed (a model change mid-loop loses the prompt cache); a new user message may change it. Decisions are logged without message content: `[auto] auto -> planner (rule: plan_words)` in the proxy log, and `auto_tier` / `auto_rule` / `auto_source` in each `logs/calls.jsonl` record, so the picks can be audited offline. To change the rules, edit the `auto_route` block in `profiles.yaml` and run `.\scripts\switch.ps1`.
 
-Limits: the rules are heuristics, not measurements; they have not been scored against real traffic yet. When in doubt they pick `executor`.
+Limits: the rules are heuristics. On the independent labelled set `evals/routing_set.json` they pick the expected tier for 27 of 42 requests (64%, 2026-12-15); 13 of the 15 misses fall back to `executor` and none picks `planner` by mistake. The weak spots are requests to review a design or split work (expected `planner`) and title or summary requests that arrive without the client's usual system text (expected `trivial`). They have not been scored against real traffic yet.
 
 ### Optional Jev classifier (off by default)
 

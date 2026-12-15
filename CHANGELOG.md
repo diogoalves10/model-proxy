@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Evals harness (`evals/`): 15 self-contained tasks (execution graded by
+  hidden tests in a sandbox, planning graded by deterministic checks plus
+  a judge rubric), a resumable offline/dry-run runner, a budget guard and
+  a labelled English/Portuguese routing set for scoring routers without
+  spending quota. `scripts/run-evals.ps1` loads `.env` for its own
+  process; the proxy key comes from `LITELLM_MASTER_KEY`.
 - Optional Jev classifier in front of the `auto` wording/default rules
   (`jev_client.py`, off by default; deterministic explicit signals such as
   plan mode, subagent and read-only-tool outcomes always win): active only

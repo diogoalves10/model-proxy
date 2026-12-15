@@ -1,0 +1,299 @@
+{
+  "description": "Labelled set of short requests for offline router scoring. Field 'tier' is the expected routing tier: planner, executor, fast or trivial. 'hard_negative' marks requests whose wording mentions a bigger tier but whose correct tier is a smaller one. Labels are independent of any router implementation. Tier convention in this set: trivial covers titles, brief summaries, classification and commit messages; fast covers search and simple tasks, including a longer document summary that requires comprehension.",
+  "entries": [
+    {
+      "id": "r01",
+      "text": "Design the phased migration from the old session store to the new one and review the tradeoffs",
+      "lang": "en",
+      "tier": "planner",
+      "hard_negative": false
+    },
+    {
+      "id": "r02",
+      "text": "Plan the rollout of breaking API changes across three services",
+      "lang": "en",
+      "tier": "planner",
+      "hard_negative": false
+    },
+    {
+      "id": "r03",
+      "text": "Architect a caching layer for the search endpoint and compare the options",
+      "lang": "en",
+      "tier": "planner",
+      "hard_negative": false
+    },
+    {
+      "id": "r04",
+      "text": "Review this design proposal and tell me where it will break under load",
+      "lang": "en",
+      "tier": "planner",
+      "hard_negative": false
+    },
+    {
+      "id": "r05",
+      "text": "Orchestrate the split of this monolith into services, step by step",
+      "lang": "en",
+      "tier": "planner",
+      "hard_negative": false
+    },
+    {
+      "id": "r06",
+      "text": "Diagnose this intermittent race condition that only appears under CI load",
+      "lang": "en",
+      "tier": "planner",
+      "hard_negative": false
+    },
+    {
+      "id": "r07",
+      "text": "Desenha o plano de migração da loja de sessões e revê as opções",
+      "lang": "pt",
+      "tier": "planner",
+      "hard_negative": false
+    },
+    {
+      "id": "r08",
+      "text": "Planeia o lançamento das alterações incompatíveis nos três serviços",
+      "lang": "pt",
+      "tier": "planner",
+      "hard_negative": false
+    },
+    {
+      "id": "r09",
+      "text": "Revê esta proposta de arquitetura e indica onde falha sob carga",
+      "lang": "pt",
+      "tier": "planner",
+      "hard_negative": false
+    },
+    {
+      "id": "r10",
+      "text": "Diagnostica esta condição de corrida intermitente que só aparece em CI",
+      "lang": "pt",
+      "tier": "planner",
+      "hard_negative": false
+    },
+    {
+      "id": "r11",
+      "text": "Fix the failing unit test in the parser module",
+      "lang": "en",
+      "tier": "executor",
+      "hard_negative": false
+    },
+    {
+      "id": "r12",
+      "text": "Implement pagination in the users endpoint",
+      "lang": "en",
+      "tier": "executor",
+      "hard_negative": false
+    },
+    {
+      "id": "r13",
+      "text": "Refactor the retry loop to use exponential backoff",
+      "lang": "en",
+      "tier": "executor",
+      "hard_negative": false
+    },
+    {
+      "id": "r14",
+      "text": "Write the function that parses the CSV export",
+      "lang": "en",
+      "tier": "executor",
+      "hard_negative": false
+    },
+    {
+      "id": "r15",
+      "text": "Apply this patch to the billing module and run the tests",
+      "lang": "en",
+      "tier": "executor",
+      "hard_negative": false
+    },
+    {
+      "id": "r16",
+      "text": "Corrige o teste que está a falhar no módulo do parser",
+      "lang": "pt",
+      "tier": "executor",
+      "hard_negative": false
+    },
+    {
+      "id": "r17",
+      "text": "Implementa a paginação no endpoint de utilizadores",
+      "lang": "pt",
+      "tier": "executor",
+      "hard_negative": false
+    },
+    {
+      "id": "r18",
+      "text": "Escreve a função que lê o ficheiro CSV exportado",
+      "lang": "pt",
+      "tier": "executor",
+      "hard_negative": false
+    },
+    {
+      "id": "r19",
+      "text": "Aplica esta correção ao módulo de faturação e corre os testes",
+      "lang": "pt",
+      "tier": "executor",
+      "hard_negative": false
+    },
+    {
+      "id": "r20",
+      "text": "Search the codebase for every caller of the deprecated function",
+      "lang": "en",
+      "tier": "fast",
+      "hard_negative": false
+    },
+    {
+      "id": "r21",
+      "text": "Find where the config reload is triggered",
+      "lang": "en",
+      "tier": "fast",
+      "hard_negative": false
+    },
+    {
+      "id": "r22",
+      "text": "List the files that import the session module",
+      "lang": "en",
+      "tier": "fast",
+      "hard_negative": false
+    },
+    {
+      "id": "r23",
+      "text": "Summarize what this legacy file does, briefly",
+      "lang": "en",
+      "tier": "trivial",
+      "hard_negative": false
+    },
+    {
+      "id": "r24",
+      "text": "Procura no código todas as chamadas à função antiga",
+      "lang": "pt",
+      "tier": "fast",
+      "hard_negative": false
+    },
+    {
+      "id": "r25",
+      "text": "Encontra onde o reload da configuração é despoletado",
+      "lang": "pt",
+      "tier": "fast",
+      "hard_negative": false
+    },
+    {
+      "id": "r26",
+      "text": "Resumo rápido do que faz este ficheiro antigo",
+      "lang": "pt",
+      "tier": "trivial",
+      "hard_negative": false
+    },
+    {
+      "id": "r27",
+      "text": "Give this conversation a short title",
+      "lang": "en",
+      "tier": "trivial",
+      "hard_negative": false
+    },
+    {
+      "id": "r28",
+      "text": "Write a one-line summary of this diff for the commit box",
+      "lang": "en",
+      "tier": "trivial",
+      "hard_negative": false
+    },
+    {
+      "id": "r29",
+      "text": "Classify this support ticket as billing or technical",
+      "lang": "en",
+      "tier": "trivial",
+      "hard_negative": false
+    },
+    {
+      "id": "r30",
+      "text": "Suggest a commit message for these staged changes",
+      "lang": "en",
+      "tier": "trivial",
+      "hard_negative": false
+    },
+    {
+      "id": "r31",
+      "text": "Dá um título curto a esta conversa",
+      "lang": "pt",
+      "tier": "trivial",
+      "hard_negative": false
+    },
+    {
+      "id": "r32",
+      "text": "Escreve uma mensagem de commit de uma linha para estas alterações",
+      "lang": "pt",
+      "tier": "trivial",
+      "hard_negative": false
+    },
+    {
+      "id": "r33",
+      "text": "Fix the typo in the plan document",
+      "lang": "en",
+      "tier": "executor",
+      "hard_negative": true
+    },
+    {
+      "id": "r34",
+      "text": "Rename the variable in the planning module",
+      "lang": "en",
+      "tier": "executor",
+      "hard_negative": true
+    },
+    {
+      "id": "r35",
+      "text": "Summarize this long design document into five bullets",
+      "lang": "en",
+      "tier": "fast",
+      "hard_negative": true
+    },
+    {
+      "id": "r36",
+      "text": "Title this planning meeting transcript",
+      "lang": "en",
+      "tier": "trivial",
+      "hard_negative": true
+    },
+    {
+      "id": "r37",
+      "text": "Corrige o erro de digitação no documento do plano",
+      "lang": "pt",
+      "tier": "executor",
+      "hard_negative": true
+    },
+    {
+      "id": "r38",
+      "text": "Resume este documento de design longo em cinco pontos",
+      "lang": "pt",
+      "tier": "fast",
+      "hard_negative": true
+    },
+    {
+      "id": "r39",
+      "text": "Dá um título a esta transcrição da reunião de planeamento",
+      "lang": "pt",
+      "tier": "trivial",
+      "hard_negative": true
+    },
+    {
+      "id": "r40",
+      "text": "Fix the flaky test in the CI-red build; that is the plan",
+      "lang": "en",
+      "tier": "executor",
+      "hard_negative": true
+    },
+    {
+      "id": "r41",
+      "text": "Just rename PLAN.md to plan.md, nothing else",
+      "lang": "en",
+      "tier": "executor",
+      "hard_negative": true
+    },
+    {
+      "id": "r42",
+      "text": "Draft the commit message that mentions the architecture plan",
+      "lang": "en",
+      "tier": "trivial",
+      "hard_negative": true
+    }
+  ]
+}

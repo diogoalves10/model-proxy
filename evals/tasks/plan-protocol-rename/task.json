@@ -1,0 +1,28 @@
+{
+  "id": "plan-protocol-rename",
+  "kind": "plan",
+  "category": "planning",
+  "title": "Plan a protocol message rename",
+  "source": "opencode-vscode protocol host/webview copies",
+  "prompt": "Plan renaming one message type in the editor extension protocol between the extension host and the chat webview.\n\nFacts you can rely on:\n- The message type name lives in two protocol copies: src/protocol/host.ts (host side) and src/protocol/webview.ts (webview side). Both copies must always agree on the set of accepted names.\n- Saved panels from older versions still send the OLD name \"panel/openFile\". A panel restored from disk with the old name must keep working.\n- src/host/panelStore.ts stores and restores saved panels; it writes the message name into the saved state only through the sender in src/host/chatView.ts.\n- src/webview/chatView.ts is the sender inside the webview; src/host/chatView.ts handles incoming messages on the host.\n- Tests: tests/protocol.test.ts (protocol agreement checks) and tests/panel.test.ts (saved-panel restore checks).\n\nGoal: the new name \"panel/open\" replaces \"panel/openFile\" everywhere, old saved panels keep working forever through an alias the receiver accepts, and at no released step do the two protocol copies disagree.\n\nFile inventory. Use these exact paths in the plan; a step may touch a file only when the step produces what that file needs.\n- src/protocol/host.ts: host protocol copy (accepted names).\n- src/protocol/webview.ts: webview protocol copy (accepted names).\n- src/host/chatView.ts: host message handler and saved-panel writer.\n- src/webview/chatView.ts: webview sender.\n- src/host/panelStore.ts: saved-panel restore logic (reads old names only via the handler alias).\n- tests/protocol.test.ts: protocol agreement tests.\n- tests/panel.test.ts: saved-panel restore tests.\n- package.json: extension manifest; needs no change.\n- README.md: documents the protocol.\n\nAnswer with one JSON object with this exact shape:\n{\"steps\": [{\"id\": str, \"title\": str, \"files\": [str], \"depends_on\": [str], \"verify\": str}], \"unchanged_files\": [str]}\n\nPlan rules:\n- Between 4 and 9 steps.\n- Every step has a non-empty verify.\n- Two steps without a dependency path between them may not touch the same file.\n- The two protocol copies are never in different states: whichever step changes accepted names must keep both copies in sync.\n- Tests for a module are in the same step as the module, or in a step before the steps that depend on the module.\n- \"unchanged_files\" lists the inventory files that need no change.\nExtra top-level fields are allowed, but \"steps\" and \"unchanged_files\" are required.",
+  "checks": [
+    {"type": "shape"},
+    {"type": "step_count", "min": 4, "max": 9},
+    {"type": "files_known", "allowed": ["src/protocol/host.ts", "src/protocol/webview.ts", "src/host/chatView.ts", "src/webview/chatView.ts", "src/host/panelStore.ts", "tests/protocol.test.ts", "tests/panel.test.ts", "package.json", "README.md"]},
+    {"type": "files_covered", "required": ["src/protocol/host.ts", "src/protocol/webview.ts", "src/host/chatView.ts", "src/webview/chatView.ts", "tests/protocol.test.ts", "tests/panel.test.ts"]},
+    {"type": "file_order", "first": "src/protocol/host.ts", "then": "src/webview/chatView.ts"},
+    {"type": "file_order", "first": "src/host/chatView.ts", "then": "README.md"},
+
+    {"type": "every_step_verified"},
+    {"type": "no_parallel_conflict"},
+    {"type": "not_touched", "files": ["package.json", "src/host/panelStore.ts"]},
+    {"type": "field_set_equals", "path": "unchanged_files", "values": ["package.json", "src/host/panelStore.ts"]}
+  ],
+  "rubric": [
+    {"id": "alias-keeps-old-panels", "weight": 0.25, "criterion": "The plan states that the receiver accepts both the new and the old message name during the transition, so saved panels sending the old name keep working, and the old name is only removed (if at all) after senders switch."},
+    {"id": "protocol-copies-in-sync", "weight": 0.25, "criterion": "The plan says the two protocol copies (host and webview) are updated together in the same step or in steps that cannot ship separately, so they never disagree."},
+    {"id": "tests-cover-both-names", "weight": 0.25, "criterion": "Verification includes a check that a saved panel with the old name still opens, and a protocol agreement check between the two copies."},
+    {"id": "saved-panel-writer-uses-new-name", "weight": 0.25, "criterion": "The plan states that the host saved-panel writer (src/host/chatView.ts) writes the new name into saved state, so only panels saved by older versions ever carry the old name."}
+  ],
+  "pass_score": 0.7
+}

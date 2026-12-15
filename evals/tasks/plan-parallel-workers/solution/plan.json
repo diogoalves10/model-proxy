@@ -1,0 +1,62 @@
+{
+  "steps": [
+    {
+      "id": "tier-data",
+      "title": "Add the review tier to the profile definitions",
+      "files": ["profiles_data.py"],
+      "depends_on": [],
+      "verify": "profiles_data.py loads and the new tier entry is present in every profile"
+    },
+    {
+      "id": "tier-validate",
+      "title": "Validate the new tier structurally",
+      "files": ["validate.py"],
+      "depends_on": ["tier-data"],
+      "verify": "validation passes on the updated data and rejects an unknown tier"
+    },
+    {
+      "id": "tier-build",
+      "title": "Build the new tier into the final config",
+      "files": ["builder.py"],
+      "depends_on": ["tier-validate"],
+      "verify": "the built config contains the review tier with the planner fallback"
+    },
+    {
+      "id": "tier-describe",
+      "title": "Summarise the new tier in the profile description",
+      "files": ["describe.py"],
+      "depends_on": ["tier-build"],
+      "verify": "the summary includes a review line for every profile"
+    },
+    {
+      "id": "proto-rename",
+      "title": "Rename the message in the protocol definitions",
+      "files": ["protocol.py"],
+      "depends_on": [],
+      "verify": "protocol definitions expose the new name and keep the old one as an alias"
+    },
+    {
+      "id": "handler-rename",
+      "title": "Update the host handler for the renamed message",
+      "files": ["handler.py"],
+      "depends_on": ["proto-rename"],
+      "verify": "the handler accepts the new name and still restores old saved panels"
+    },
+    {
+      "id": "sender-rename",
+      "title": "Update the webview sender for the renamed message",
+      "files": ["sender.py"],
+      "depends_on": ["proto-rename"],
+      "verify": "the sender emits only the new name"
+    },
+    {
+      "id": "changelog",
+      "title": "Write the changelog entry for the finished work",
+      "files": ["CHANGELOG.md"],
+      "depends_on": ["tier-describe", "handler-rename", "sender-rename"],
+      "verify": "the changelog entry matches the finished changes and nothing unfinished"
+    }
+  ],
+  "workers": 3,
+  "unchanged_files": ["README.md", "profiles.yaml"]
+}

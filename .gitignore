@@ -19,3 +19,6 @@ logs/
 harness/.tmp/
 docs/history/SESSION-*.md
 graphify-out/
+
+# Eval run results
+evals/results/

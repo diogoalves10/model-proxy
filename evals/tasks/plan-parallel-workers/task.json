@@ -1,0 +1,35 @@
+{
+  "id": "plan-parallel-workers",
+  "kind": "plan",
+  "category": "planning",
+  "title": "Split work over parallel workers",
+  "source": "model-proxy multi-worker task split",
+  "prompt": "Plan eight described changes to the proxy support package, to be executed by parallel workers. At most 3 workers run at the same time, and the plan must use all 3 workers side by side: at least 3 changes must be mutually independent (no dependency path between them) so they can run side by side.\n\nThe changes (listed in description order, which is not the execution order; derive the order from the facts below):\n1. Add a \"review\" tier to profiles_data.py (profile definitions).\n2. Validate the new tier in validate.py.\n3. Build the new tier in builder.py.\n4. Summarise the new tier in describe.py.\n5. Ship a message rename in protocol.py.\n6. Update the host handler for the renamed message in handler.py.\n7. Update the webview sender for the renamed message in sender.py.\n8. Write the changelog entry in CHANGELOG.md.\n\nFacts you can rely on:\n- validate.py validates the data described by profiles_data.py, so it reads that data as its input.\n- builder.py builds configs from validated data, so it consumes what validate.py produces.\n- describe.py summarises what builder.py produces, so it consumes builder output.\n- protocol.py defines the accepted message names; handler.py and sender.py both read that definition. handler.py and sender.py share no input with each other.\n- The tier work (changes 1-4) and the rename work (changes 5-7) share no inputs.\n- CHANGELOG.md records finished work only, so it describes every other change as already finished.\n- A step may touch a file only when the step produces what that file needs.\n\nFile inventory. Use these exact paths in the plan.\n- profiles_data.py: profile definitions.\n- validate.py: structural validation.\n- builder.py: config builder.\n- describe.py: profile summary.\n- protocol.py: message name definitions.\n- handler.py: host message handler.\n- sender.py: webview sender.\n- CHANGELOG.md: changelog.\n- README.md: user docs; needs no change for this work.\n- profiles.yaml: source of truth, unchanged.\n\nAnswer with one JSON object with this exact shape:\n{\"steps\": [{\"id\": str, \"title\": str, \"files\": [str], \"depends_on\": [str], \"verify\": str}], \"workers\": int, \"unchanged_files\": [str]}\n\nPlan rules:\n- Between 5 and 10 steps. \"workers\" is the number of parallel workers used (at most 3).\n- Every step has a non-empty verify.\n- Two steps without a dependency path between them may not touch the same file.\n- A file may be touched only after the steps that produce what it needs (see the facts).\n- \"unchanged_files\" lists the inventory files that need no change.\nExtra top-level fields are allowed, but \"steps\", \"workers\" and \"unchanged_files\" are required.",
+  "checks": [
+    {"type": "shape"},
+    {"type": "step_count", "min": 5, "max": 10},
+    {"type": "files_known", "allowed": ["profiles_data.py", "validate.py", "builder.py", "describe.py", "protocol.py", "handler.py", "sender.py", "CHANGELOG.md", "README.md", "profiles.yaml"]},
+    {"type": "files_covered", "required": ["profiles_data.py", "validate.py", "builder.py", "describe.py", "protocol.py", "handler.py", "sender.py", "CHANGELOG.md"]},
+    {"type": "file_order", "first": "profiles_data.py", "then": "validate.py"},
+    {"type": "file_order", "first": "validate.py", "then": "builder.py"},
+    {"type": "file_order", "first": "builder.py", "then": "describe.py"},
+    {"type": "file_order", "first": "protocol.py", "then": "handler.py"},
+    {"type": "file_order", "first": "protocol.py", "then": "sender.py"},
+    {"type": "file_order", "first": "describe.py", "then": "CHANGELOG.md"},
+    {"type": "file_order", "first": "sender.py", "then": "CHANGELOG.md"},
+    {"type": "file_order", "first": "handler.py", "then": "CHANGELOG.md"},
+    {"type": "every_step_verified"},
+    {"type": "no_parallel_conflict"},
+    {"type": "parallel_width", "min": 3},
+    {"type": "field_number", "path": "workers", "min": 3, "max": 3},
+    {"type": "field_set_equals", "path": "unchanged_files", "values": ["README.md", "profiles.yaml"]}
+  ],
+  "rubric": [
+    {"id": "producer-facts-used", "weight": 0.2, "criterion": "Each step title/verify names the input it consumes (for example validator reads profile data, describe reads builder output, handler/sender read the protocol definition), showing the order follows from the inputs rather than the list order."},
+    {"id": "chains-interleaved", "weight": 0.2, "criterion": "The plan explains in its own words why the tier work and the rename work can proceed side by side (they share no inputs), rather than relying on the bare fact that the two chains are not chained together."},
+    {"id": "independent-steps-named", "weight": 0.2, "criterion": "The plan names handler and sender as independent of each other (neither depends on the other) and explains why they can run side by side."},
+    {"id": "changelog-scope", "weight": 0.2, "criterion": "The changelog step covers all seven other changes (its verify/title enumerates them or says it records finished work), not only the immediately preceding step."},
+    {"id": "shared-file-single-owner", "weight": 0.2, "criterion": "CHANGELOG.md is owned by exactly one step, and the plan says no other step edits it while work is still running."}
+  ],
+  "pass_score": 0.7
+}

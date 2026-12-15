@@ -1,0 +1,51 @@
+{
+  "steps": [
+    {
+      "id": "hook-first",
+      "title": "Add the endpoint in the hook and hand-write routing.json",
+      "files": [
+        "opencode_session.py",
+        "routing.json"
+      ],
+      "depends_on": [],
+      "verify": "start the proxy and call the endpoint"
+    },
+    {
+      "id": "resolver",
+      "title": "Extract the resolver into model_info.py",
+      "files": [
+        "model_info.py"
+      ],
+      "depends_on": [
+        "hook-first"
+      ],
+      "verify": "import model_info without error"
+    },
+    {
+      "id": "generator",
+      "title": "Update the generator to write the alias block",
+      "files": [
+        "scripts/build_config.py"
+      ],
+      "depends_on": [
+        "resolver"
+      ],
+      "verify": "run the generator"
+    },
+    {
+      "id": "docs",
+      "title": "Document the endpoint",
+      "files": [
+        "README.md"
+      ],
+      "depends_on": [
+        "hook-first"
+      ],
+      "verify": "read the README"
+    }
+  ],
+  "unchanged_files": [
+    "profiles.yaml",
+    "CHANGELOG.md"
+  ]
+}

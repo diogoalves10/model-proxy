@@ -1,0 +1,33 @@
+{
+  "steps": [
+    {
+      "id": "accept-both",
+      "title": "Both protocol copies accept the new name and keep the old one as a permanent alias",
+      "files": ["src/protocol/host.ts", "src/protocol/webview.ts", "tests/protocol.test.ts"],
+      "depends_on": [],
+      "verify": "tests/protocol.test.ts passes: both copies accept panel/open and panel/openFile, and the two copies agree on the accepted set"
+    },
+    {
+      "id": "switch-senders",
+      "title": "Switch the webview sender and the host saved-panel writer to the new name",
+      "files": ["src/webview/chatView.ts", "src/host/chatView.ts"],
+      "depends_on": ["accept-both"],
+      "verify": "grep finds no sender of panel/openFile (the alias stays only in the protocol copies); a fresh panel sends panel/open"
+    },
+    {
+      "id": "panel-restore-tests",
+      "title": "Prove saved panels with the old name still restore through the alias (panelStore itself needs no change)",
+      "files": ["tests/panel.test.ts"],
+      "depends_on": ["switch-senders"],
+      "verify": "tests/panel.test.ts passes: a saved state carrying panel/openFile restores through the alias, and new saves carry panel/open"
+    },
+    {
+      "id": "docs",
+      "title": "Document the renamed message in the README",
+      "files": ["README.md"],
+      "depends_on": ["panel-restore-tests"],
+      "verify": "README shows panel/open as current and notes panel/openFile remains accepted for saved panels"
+    }
+  ],
+  "unchanged_files": ["package.json", "src/host/panelStore.ts"]
+}

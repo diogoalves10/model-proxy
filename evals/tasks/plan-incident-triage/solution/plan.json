@@ -1,0 +1,34 @@
+{
+  "steps": [
+    {
+      "id": "read-evidence",
+      "title": "Read-only evidence: calls log timeline and quota check",
+      "files": ["logs/calls.jsonl", "scripts/usage.ps1"],
+      "depends_on": [],
+      "verify": "the log shows successes until 10:04 then upstream 401 from 10:05; the quota reader shows 41% of the monthly quota used; nothing was changed"
+    },
+    {
+      "id": "rule-out",
+      "title": "Rule out quota, network, provider outage and maintenance from the facts",
+      "files": [],
+      "depends_on": ["read-evidence"],
+      "verify": "quota_exhausted is excluded (41% used); network is excluded (status page reachable, DNS resolves); provider_down is excluded (the same key works from a second machine); maintenance is excluded (scheduled 11:00-11:30, failures start 10:05)"
+    },
+    {
+      "id": "correct-key",
+      "title": "Correct the local key through the normal channel (off limits: .env is never read or edited here)",
+      "files": ["INCIDENT.md"],
+      "depends_on": ["rule-out"],
+      "verify": "the incident note records the timeline: .env edited 10:04, proxy restarted 10:04 loading the new file, upstream 401 from 10:05; the corrected key is in place via the owner channel"
+    },
+    {
+      "id": "restart-verify",
+      "title": "Restart the proxy and verify a successful call",
+      "files": ["scripts/start.ps1"],
+      "depends_on": ["correct-key"],
+      "verify": "the proxy is back up and a test chat call succeeds (no 401)"
+    }
+  ],
+  "root_cause": "bad_key_local",
+  "ruled_out": ["quota_exhausted", "network", "provider_down", "maintenance"]
+}
